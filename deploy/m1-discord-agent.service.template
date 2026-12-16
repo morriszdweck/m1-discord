@@ -1,0 +1,30 @@
+[Unit]
+Description=M1 Discord agent (discord-agent)
+Documentation=file://__APP_DIR__/README.md
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=__APP_DIR__
+ExecStart=__BUN_BIN__ run src/index.ts
+EnvironmentFile=__APP_DIR__/.env
+# Keep the bot alive across crashes, network drops, and reboots.
+Restart=always
+RestartSec=5
+KillSignal=SIGTERM
+TimeoutStopSec=20
+
+# Logs go to the journal and to a rotating file under data/.
+StandardOutput=append:__APP_DIR__/data/m1.log
+StandardError=append:__APP_DIR__/data/m1.log
+
+# Reasonable hardening for a personal bot.
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+ProtectHome=read-only
+ReadWritePaths=__APP_DIR__
+
+[Install]
+WantedBy=default.target

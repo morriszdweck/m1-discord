@@ -1,0 +1,46 @@
+import { describe, expect, test } from "bun:test";
+import { ConfigError, loadConfig } from "../src/config.js";
+
+const EMPTY_CWD = "/tmp/m1-config-test-empty-cwd";
+
+describe("loadConfig", () => {
+  test("requires a bot token and an API key unless running in mock mode", () => {
+    expect(() => loadConfig({ cwd: EMPTY_CWD, env: {} })).toThrow(ConfigError);
+    expect(() => loadConfig({ cwd: EMPTY_CWD, env: { DISCORD_TOKEN: "x" } })).toThrow(/OPENCODE_API_KEY/);
+    expect(() =>
+      loadConfig({ cwd: EMPTY_CWD, env: { DISCORD_TOKEN: "x", MOCK_LLM: "1" } }),
+    ).not.toThrow();
+  });
+
+  test("parses IDs, defaults and numbers defensively", () => {
+    const cfg = loadConfig({
+      cwd: EMPTY_CWD,
+      env: {
+        DISCORD_TOKEN: "tok",
+        OPENCODE_API_KEY: "key",
+        DISCORD_OWNER_ID: "123456789012345678",
+        EXTRA_OWNER_IDS: "223456789012345678, garbage",
+        ALLOWED_GUILD_IDS: "323456789012345678 423456789012345678",
+        AGENT_MAX_STEPS: "999",
+        CONFIRM_TTL_SECONDS: "5",
+        LOG_LEVEL: "loud",
+      },
+    });
+    expect(cfg.ownerIds).toEqual(["123456789012345678", "223456789012345678"]);
+    expect(cfg.allowedGuildIds).toEqual(["323456789012345678", "423456789012345678"]);
+    expect(cfg.maxSteps).toBe(30);
+    expect(cfg.confirmTtlSeconds).toBe(30);
+    expect(cfg.logLevel).toBe("info");
+    expect(cfg.model).toBe("deepseek-v4.1-flash");
+    expect(cfg.reasoningEffort).toBe("high");
+    expect(cfg.baseUrl).toBe("https://opencode.ai/inference/go/openai/v1");
+  });
+
+  test("process env overrides .env values", () => {
+    const cfg = loadConfig({
+      cwd: process.cwd(),
+      env: { DISCORD_TOKEN: "tok", OPENCODE_API_KEY: "key", OPENCODE_MODEL: "other-model" },
+    });
+    expect(cfg.model).toBe("other-model");
+  });
+});

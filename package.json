@@ -1,0 +1,29 @@
+{
+  "name": "discord-agent",
+  "version": "1.0.0",
+  "private": true,
+  "description": "M1 \u2014 an always-on, open-source Discord agent bot: server management tools, owner-set persona, scheduled tasks, watchers and a daily heartbeat. Bring your own OpenCode API key.",
+  "type": "module",
+  "engines": {
+    "node": ">=20.11"
+  },
+  "scripts": {
+    "start": "bun run src/index.ts",
+    "dev": "bun --watch src/index.ts",
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "bun test",
+    "doctor": "bun run scripts/doctor.ts",
+    "install:pi": "bash scripts/install-pi.sh"
+  },
+  "dependencies": {
+    "discord.js": "^14.16.3"
+  },
+  "devDependencies": {
+    "@resvg/resvg-js": "^2.6.2",
+    "@types/node": "^22.10.2",
+    "tsx": "^4.19.2",
+    "typescript": "^5.7.2"
+  },
+  "license": "GPL-3.0-only"
+}
