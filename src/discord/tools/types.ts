@@ -5,6 +5,7 @@ import type {
   GuildMember,
 } from "discord.js";
 import type { JsonSchema } from "../../agent/types.js";
+import type { DmThrottle } from "../../dm.js";
 import type { Logger } from "../../logger.js";
 import type { GuildConfig, PendingAction, Store } from "../../store.js";
 
@@ -26,6 +27,7 @@ export interface ToolContext {
   isTrusted: boolean;
   config: GuildConfig;
   store: Store;
+  dmThrottle: DmThrottle;
   logger: Logger;
   requestId: string;
   addPending(tool: string, args: Record<string, unknown>, summary: string): Promise<PendingAction>;

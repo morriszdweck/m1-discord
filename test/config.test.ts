@@ -24,6 +24,8 @@ describe("loadConfig", () => {
         AGENT_MAX_STEPS: "999",
         CONFIRM_TTL_SECONDS: "5",
         LOG_LEVEL: "loud",
+        DM_COOLDOWN_MINUTES: "15",
+        DM_HOURLY_LIMIT: "3",
       },
     });
     expect(cfg.ownerIds).toEqual(["123456789012345678", "223456789012345678"]);
@@ -34,6 +36,33 @@ describe("loadConfig", () => {
     expect(cfg.model).toBe("deepseek-v4.1-flash");
     expect(cfg.reasoningEffort).toBe("high");
     expect(cfg.baseUrl).toBe("https://opencode.ai/inference/go/openai/v1");
+    expect(cfg.dmCooldownMinutes).toBe(15);
+    expect(cfg.dmHourlyLimit).toBe(3);
+  });
+
+  test("DM throttle settings have safe defaults and clamp bad values", () => {
+    const defaults = loadConfig({ cwd: EMPTY_CWD, env: { DISCORD_TOKEN: "tok", OPENCODE_API_KEY: "key" } });
+    expect(defaults.dmCooldownMinutes).toBe(60);
+    expect(defaults.dmHourlyLimit).toBe(5);
+
+    const clamped = loadConfig({
+      cwd: EMPTY_CWD,
+      env: {
+        DISCORD_TOKEN: "tok",
+        OPENCODE_API_KEY: "key",
+        DM_COOLDOWN_MINUTES: "-5",
+        DM_HOURLY_LIMIT: "0",
+      },
+    });
+    expect(clamped.dmCooldownMinutes).toBe(0);
+    expect(clamped.dmHourlyLimit).toBe(1);
+
+    const huge = loadConfig({
+      cwd: EMPTY_CWD,
+      env: { DISCORD_TOKEN: "tok", OPENCODE_API_KEY: "key", DM_COOLDOWN_MINUTES: "999999", DM_HOURLY_LIMIT: "999" },
+    });
+    expect(huge.dmCooldownMinutes).toBe(10080);
+    expect(huge.dmHourlyLimit).toBe(100);
   });
 
   test("process env overrides .env values", () => {

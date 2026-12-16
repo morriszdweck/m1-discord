@@ -1,6 +1,7 @@
 import type { ToolSpec } from "../../agent/types.js";
 import { automationTools } from "./automation.js";
 import { channelTools } from "./channels.js";
+import { dmTools } from "./dm.js";
 import { guildTools } from "./guild.js";
 import { memberTools } from "./members.js";
 import { messageTools } from "./messages.js";
@@ -16,6 +17,7 @@ export const allTools: ToolDef[] = [
   ...messageTools,
   ...noteTools,
   ...automationTools,
+  ...dmTools,
 ];
 
 const byName = new Map<string, ToolDef>();

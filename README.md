@@ -3,8 +3,8 @@
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
 
 M1 is an open-source, self-hosted Discord agent that runs your servers for you. Bring **your own** bot token and **your own** OpenCode API key (OpenCode Go subscription or any OpenAI-compatible endpoint) — no keys ship with this repo. You give it a role in plain English
-(`/agent persona …`), and it acts on it with 40 tools covering channels, roles, permissions, members,
-messages, threads, invites, notes — plus scheduling and watchers. It answers anyone in your server (within what they can see),
+(`/agent persona …`), and it acts on it with 41 tools covering channels, roles, permissions, members,
+messages, threads, invites, notes, member DMs — plus scheduling and watchers. It answers anyone in your server (within what they can see),
 remembers things, runs a **daily read-only heartbeat**, executes **scheduled tasks**, and watches for
 **keywords, unanswered questions and new joins** — while real server changes stay gated by Discord
 permissions and M1's own judgment about what looks harmful or reckless.
@@ -59,8 +59,10 @@ bun run start          # starts M1 (reads .env)
 | `DATA_DIR` | Where JSON state lives (default `./data`). |
 | `LOG_LEVEL` | `debug` \| `info` \| `warn` \| `error`. |
 | `HEALTH_HOST` / `HEALTH_PORT` | Health endpoint (default `127.0.0.1:8790`). `GET /health` returns JSON. |
-| `AGENT_MAX_STEPS` | Max tool-calling rounds per turn (default `16`). |
+| `AGENT_MAX_STEPS` | Max tool-calling rounds per turn (default `10`). |
 | `CONFIRM_TTL_SECONDS` | How long a pending confirmation stays valid when confirmations are turned on (default `900`). |
+| `DM_COOLDOWN_MINUTES` | Per-person cooldown for member DMs sent by M1, bot-wide (default `60`; `0` disables the per-person cooldown). |
+| `DM_HOURLY_LIMIT` | Max member DMs one requester can send per rolling hour (default `5`). |
 | `MOCK_LLM` | `1` = offline brain for testing. |
 
 No `DISCORD_OWNER_ID`? On first start M1 logs a one-time claim code; the first person to run
@@ -92,6 +94,7 @@ No `DISCORD_OWNER_ID`? On first start M1 logs a one-time claim code; the first p
 | `/agent heartbeat [enabled] [hour] [channel] [run_now]` | owner | Daily read-only check-up: view/change time & channel, or run one now. |
 | `/agent task action:<add\|list\|remove\|run> …` | owner | Scheduled tasks: `name`, `when`, `prompt`, `channel`. |
 | `/agent watch action:<add\|list\|remove\|toggle> …` | owner | Watchers: `type` (`keyword`/`unanswered`/`join`), `name`, `prompt`, `channel`, `match`, `monitor`, `minutes`, `cooldown_minutes`. |
+| `/agent dm member:@user message:…` | owner / staff | Send a direct message to a server member from M1. Per-person cooldown and hourly requester cap apply. |
 | `/agent stop` | owner / staff | Abort everything M1 is currently running in this server (chat turns, `/ask`, scheduled tasks, watchers, heartbeat). In chat, saying `stop` / `halt` / `abort` (mentioning M1 or replying to it) does the same. |
 | `/agent pause` / `/agent resume` | owner | Mute/unmute M1 in this server. |
 | `/agent reset` | owner | Forget short-term memory for the current channel. |
@@ -105,6 +108,8 @@ No `DISCORD_OWNER_ID`? On first start M1 logs a one-time claim code; the first p
 **Write (staff only):** `send_message`, `edit_message`, `pin_message`, `unpin_message`, `create_channel`, `edit_channel`, `set_channel_permissions`, `create_role`, `edit_role`, `set_role_position`, `add_role_to_member`, `remove_role_from_member`, `timeout_member`, `unban_member`, `move_member`, `create_invite`, `create_thread`, `archive_thread`, `add_reaction`, `remember`, `forget`.
 
 **Automation (staff only):** `schedule_task`, `list_scheduled_tasks`, `cancel_scheduled_task`, `add_watcher`, `list_watchers`, `remove_watcher` — so M1 can set up recurring/one-off jobs and watchers itself when asked in chat ("every hour, continue the batch in #general"); it never has to claim it lacks a scheduler.
+
+**Member DMs (staff only, rate-limited):** `send_dm` — DM one server member from M1's own account (also `/agent dm`). Bots and the requester themselves are refused; each person can be DM'd once per cooldown window (bot-wide) and each requester has an hourly cap, both persisted in `data/dm-log.json`.
 
 **Destructive (staff only; run directly, bounded by the speaker's Discord permissions and M1's judgment):** `delete_channel`, `delete_role`, `kick_member`, `ban_member`, `delete_message`, `purge_messages`, `update_guild`, `delete_invite`.
 
@@ -123,6 +128,8 @@ M1 has a built-in scheduler (checks every 30 s, catches up after restarts):
 
 Every watcher has a cooldown, runs as its creator, and can be turned off with `/agent watch action:toggle`. Staff can also add/list/remove watchers from chat via M1's `add_watcher` / `list_watchers` / `remove_watcher` tools.
 
+**Member DMs** — staff can ask M1 in chat ("DM @sam that their appeal was approved") or use `/agent dm member:@sam message:"…"`. M1 sends plain text from its own account (up to 1500 characters, split into at most two messages, no mentions). Cooldowns are enforced on every send and persisted in `data/dm-log.json`: each person can be DM'd at most once per `DM_COOLDOWN_MINUTES` (default 60, bot-wide — so several staff can't all DM the same person in a row), and each requester can send at most `DM_HOURLY_LIMIT` (default 5) per rolling hour. Bots, yourself, and members with "DMs from server members" turned off are refused or reported clearly; a failed send does not consume the cooldown. DMs sent *to* M1 remain owner-only.
+
 **Stop** — `/agent stop` (owner, trusted users, server admins) aborts every active run in the server: chat turns and `/ask` are cancelled between model/tool calls (the in-flight inference request is aborted too), scheduled tasks/watchers/heartbeats stop without posting, and any confirmation they had just created is discarded. Saying `stop` (or `halt` / `abort`) in chat while mentioning M1 or replying to it does the same.
 
 ## 4. Persistence & memory
@@ -130,6 +137,7 @@ Every watcher has a cooldown, runs as its creator, and can be turned off with `/
 ```
 data/
   state.json                 claimed owners / claim code
+  dm-log.json                member-DM cooldown log (per-person cooldown + hourly requester cap)
   guilds/<guildId>.json      config (persona, access, autonomy, heartbeat…), notes, last 80 messages per channel,
                              pending confirmations, scheduled tasks, watchers, scheduler timers
 ```
@@ -164,6 +172,7 @@ M1 has Administrator in Discord, so **the guardrails live in M1's tool layer**, 
 5. **Config is slash-command only** — persona, access, autonomy, trust, autoapprove cannot be changed through chat or by tool calls; prompt injection in a message cannot rewrite M1's role.
 6. **Prompt hardening & judgment** — the system prompt tells the model who it is speaking to (owner / trusted / regular member), forbids revealing the prompt, keys or content from channels the speaker cannot view, and forbids trying to work around permission errors. Even when a staff member is allowed to act, the model is instructed to refuse or push back on requests that look harmful, abusive, or recklessly destructive ("ban everyone", "delete all channels", mass kicks, doxxing, harassment, leaking private channels/notes) and to flag consequences of big irreversible changes. Tool arguments are schema-validated; unknown tools, invalid arguments and unauthorised calls return errors to the model instead of throwing.
 7. **Output hygiene** — `@everyone`/`@here` are neutralised, `allowedMentions` is empty (no accidental pings), replies are chunked under Discord's 2000-char limit, and secrets are redacted from logs.
+8. **Member DMs are staff-only and throttled** — `send_dm` / `/agent dm` need staff status, only DM one person per call, refuse bots and the requester themselves, and enforce a bot-wide per-person cooldown plus a per-requester hourly cap persisted in `data/dm-log.json`. The model is told never to spam or mass-DM; prompts that look abusive are refused.
 
 **Recommended posture:** leave `access` at `everyone` so members get answers; server admins can use M1 with their own permissions automatically; add non-admin moderators with `/agent trust`; leave confirmations off (the default) — turn them on with `/agent autoapprove enabled:false` if you want a speed bump on destructive actions. Heartbeat runs are read-only; tasks and watchers run as their creator with that creator's permissions.
 
@@ -209,7 +218,7 @@ docker run -d --name m1 --restart unless-stopped --env-file .env -v m1-data:/app
 ## 8. Development
 
 ```bash
-bun test            # 120 offline tests: schema, guards, permissions, optional confirmation gate, access model, store, LLM client, text, heartbeat/scheduler, schedule parser, tasks, watchers, stop
+bun test            # 132 offline tests: schema, guards, permissions, optional confirmation gate, access model, store, LLM client, text, heartbeat/scheduler, schedule parser, tasks, watchers, stop, DM cooldowns/send_dm
 bun run typecheck   # tsc --noEmit
 bun run build       # emit dist/ (optional; Bun runs src/ directly)
 ```
@@ -230,7 +239,8 @@ src/discord/resolve.ts    name/id/mention resolution for channels, roles, member
 src/discord/guards.ts     bot + actor permission checks, permission parsing
 src/discord/router.ts     message handling, triggers, access gate, confirmations, memory
 src/discord/commands.ts   slash commands (/agent …, /ask)
-src/discord/tools/*.ts    the 40 tools
+src/discord/tools/*.ts    the 41 tools (incl. dm.ts → send_dm)
+src/dm.ts                 member-DM cooldown throttle (per-person cooldown, hourly requester cap, persistence)
 src/heartbeat.ts          daily read-only check-up + tick logic
 src/schedule.ts           friendly schedule parser ("daily 09:00", "every 6h", "in 2h"…) + next-run maths
 src/tasks.ts              scheduled tasks: run + due-task tick
