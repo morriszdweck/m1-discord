@@ -1,6 +1,7 @@
 import { Events, type Guild, type GuildMember, type Message, type TextBasedChannel } from "discord.js";
 import { runTurn } from "./agent/loop.js";
 import { beginRun, endRun } from "./control.js";
+import { limitNotice } from "./usage.js";
 import { buildSystemPrompt } from "./agent/prompt.js";
 import { buildToolContext, replyToChannel, type Invocation } from "./discord/router.js";
 import type { Runtime } from "./runtime.js";
@@ -59,6 +60,18 @@ export async function triggerWatcher(
   const channel = targetOf(guild, watcher);
   if (!channel) {
     runtime.logger.warn("watcher skipped: target channel missing", { guildId: guild.id, watcherId: watcher.id });
+    return false;
+  }
+  // Charge the watcher creator's token budget; skip quietly when it's used up.
+  const preBudget = runtime.usage.blockReason(watcher.createdBy);
+  if (preBudget) {
+    runtime.logger.info("watcher skipped: token budget reached", {
+      guildId: guild.id,
+      watcherId: watcher.id,
+      name: watcher.name,
+      used: preBudget.used,
+      limit: preBudget.limit,
+    });
     return false;
   }
   running.add(key);
@@ -122,6 +135,11 @@ export async function triggerWatcher(
         logger: runtime.logger.child({ guildId: guild.id, channelId: channel.id, watcherId: watcher.id }),
         sessionId: `${guild.id}:watcher:${watcher.id}`,
         signal: run.controller.signal,
+        onUsage: (u) => runtime.usage.add(watcher.createdBy, u.prompt + u.completion),
+        limitReason: () => {
+          const block = runtime.usage.blockReason(watcher.createdBy);
+          return block ? limitNotice(block) : null;
+        },
       });
     } finally {
       endRun(run);
@@ -153,6 +171,7 @@ export async function triggerWatcher(
       ms: Date.now() - started,
       posted: !skip,
       stopped: result.stopped || undefined,
+      limited: result.limited || undefined,
       truncated: result.truncated || undefined,
     });
     return !result.stopped;

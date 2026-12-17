@@ -2,7 +2,7 @@
   "name": "discord-agent",
   "version": "1.0.0",
   "private": true,
-  "description": "M1 — an always-on, open-source Discord agent bot: 41 server-management tools, owner-set persona, member DMs with cooldowns, scheduled tasks, watchers and a daily heartbeat. Bring your own OpenCode API key.",
+  "description": "M1 — an always-on, open-source Discord agent bot: 41 server-management tools, owner-set persona, member DMs with cooldowns, per-person token budgets (20M tokens per rolling 5-hour session), scheduled tasks, watchers and a daily heartbeat. Bring your own OpenCode API key.",
   "type": "module",
   "engines": {
     "node": ">=20.11"

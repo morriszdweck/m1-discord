@@ -14,6 +14,7 @@ import { KeyedQueue } from "./queue.js";
 import { startScheduler } from "./scheduler.js";
 import type { Runtime } from "./runtime.js";
 import { Store } from "./store.js";
+import { UsageMeter } from "./usage.js";
 import { attachWatcherEvents } from "./watchers.js";
 
 const VERSION = "1.0.0";
@@ -42,6 +43,16 @@ async function main(): Promise<void> {
     logger,
   );
   dmThrottle.init();
+  const usage = new UsageMeter(
+    resolve(config.dataDir, "usage.json"),
+    { limit: config.userTokenLimit, windowMs: config.userTokenWindowHours * 60 * 60 * 1000 },
+    logger,
+  );
+  usage.init();
+  logger.info("token budget", {
+    perUser: config.userTokenLimit || "unlimited",
+    windowHours: config.userTokenWindowHours,
+  });
 
   const llm: Llm = config.mockLlm
     ? new MockLlm()
@@ -100,6 +111,7 @@ async function main(): Promise<void> {
         logger,
         queue: new KeyedQueue(4, 200),
         dmThrottle,
+        usage,
         startedAt: Date.now(),
         ownerIds,
         stats: { turns: 0, toolCalls: 0, errors: 0, promptTokens: 0, completionTokens: 0 },
@@ -141,6 +153,7 @@ async function main(): Promise<void> {
         try {
           store.flush();
           dmThrottle.flush();
+          usage.flush();
           health?.server.close();
           await c.destroy();
         } catch {
@@ -169,6 +182,7 @@ async function main(): Promise<void> {
     try {
       store.flush();
       dmThrottle.flush();
+      usage.flush();
     } catch {
       /* ignore */
     }

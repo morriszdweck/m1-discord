@@ -1,6 +1,7 @@
 import { Events, PermissionFlagsBits, type Channel, type ChatInputCommandInteraction, type Guild, type GuildMember, type Message } from "discord.js";
 import { evaluateMessageWatchers } from "../watchers.js";
 import { beginRun, endRun, stopGuild } from "../control.js";
+import { limitNotice, usageFooter } from "../usage.js";
 import { buildSystemPrompt } from "../agent/prompt.js";
 import { runTool, runTurn, type TurnResult } from "../agent/loop.js";
 import type { ToolContext } from "./tools/types.js";
@@ -299,6 +300,11 @@ export async function runAgentTurn(runtime: Runtime, inv: Invocation, prompt: st
       logger: runtime.logger.child({ guildId: inv.guildId, channelId: inv.channelId }),
       sessionId: `${inv.guildId}:${inv.channelId}`,
       signal: run.controller.signal,
+      onUsage: (u) => runtime.usage.add(inv.authorId, u.prompt + u.completion),
+      limitReason: () => {
+        const block = runtime.usage.blockReason(inv.authorId);
+        return block ? limitNotice(block) : null;
+      },
     });
   } finally {
     endRun(run);
@@ -403,6 +409,18 @@ async function handleMessage(runtime: Runtime, message: Message): Promise<void> 
     pingTyping();
 
     try {
+      // Per-person token budget: refuse before spending anything.
+      const budgetBlock = runtime.usage.blockReason(inv.authorId);
+      if (budgetBlock) {
+        runtime.logger.info("turn skipped: token budget reached", {
+          guildId: inv.guildId,
+          userId: inv.authorId,
+          used: budgetBlock.used,
+          limit: budgetBlock.limit,
+        });
+        await replyToMessage(runtime, message, limitNotice(budgetBlock), inv.channel);
+        return;
+      }
       runtime.stats.turns += 1;
       const result = await runAgentTurn(runtime, inv, prompt);
       runtime.stats.toolCalls += result.toolCalls;
@@ -410,17 +428,23 @@ async function handleMessage(runtime: Runtime, message: Message): Promise<void> 
       runtime.stats.completionTokens += result.usage.completion;
 
       if (result.stopped) {
-        runtime.logger.info("turn stopped", {
+        runtime.logger.info(result.limited ? "turn stopped: token limit" : "turn stopped", {
           guildId: inv.guildId,
           channelId: inv.channelId,
           steps: result.steps,
           tools: result.toolCalls,
         });
-        await replyToMessage(runtime, message, "⏹ Stopped. That request is no longer running.", inv.channel);
+        await replyToMessage(
+          runtime,
+          message,
+          result.limited ? result.text : "⏹ Stopped. That request is no longer running.",
+          inv.channel,
+        );
         return;
       }
 
-      await replyToMessage(runtime, message, result.text, inv.channel);
+      // Every reply shows the speaker's remaining session budget as a percentage.
+      await replyToMessage(runtime, message, result.text + usageFooter(runtime.usage, inv.authorId), inv.channel);
       await runtime.store.appendMessage(inv.guildId, inv.channelId, {
         authorId: runtime.client.user.id,
         authorName: runtime.client.user.username,
