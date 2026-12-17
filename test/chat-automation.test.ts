@@ -53,7 +53,7 @@ function fakeStore(tasks: any[] = [], watchers: any[] = []) {
 function makeCtx(over: { isOwner?: boolean; isTrusted?: boolean; userId?: string; store?: any } = {}): ToolContext {
   return {
     client: { user: { id: "bot-1" } },
-    guild: { ownerId: "guild-owner-1", channels: { cache: new Map([["c1", { name: "general" }]]) } },
+    guild: { ownerId: "guild-owner-1", channels: { cache: new Map<string, any>([["c1", { name: "general" }], ["222222222222222222", { id: "222222222222222222", name: "staff", isTextBased: () => true }]]) } },
     guildId: "g1",
     channel: { id: "c1" },
     channelId: "c1",
@@ -149,6 +149,67 @@ describe("chat scheduling tools", () => {
     const join = await runTool(makeCtx({ isTrusted: true, store }), "add_watcher", { type: "join", prompt: "Welcome the new member" });
     expect(join.result.ok).toBe(true);
     expect(store.watchers[2]).toMatchObject({ type: "join", cooldownMinutes: 0 });
+  });
+
+  test("staff can add channel-change and periodic check watchers from chat", async () => {
+    const store = fakeStore();
+    const channel = await runTool(makeCtx({ isTrusted: true, store }), "add_watcher", {
+      type: "channel",
+      prompt: "Alert #staff when a channel is renamed or its topic changes",
+      name: "channel-names",
+      changes: "renamed, status",
+      monitor: "222222222222222222",
+    });
+    expect(channel.result.ok).toBe(true);
+    expect(store.watchers[0]).toMatchObject({
+      type: "channel",
+      monitorChannelId: "222222222222222222",
+      cooldownMinutes: 5,
+      channelId: "c1",
+    });
+    expect([...store.watchers[0].changes].sort()).toEqual(["locked", "nsfw", "renamed", "slowmode", "topic"]);
+    expect((channel.result.data as any).changes).toBe("renamed, topic, slowmode, nsfw, locked");
+
+    const general = await runTool(makeCtx({ isTrusted: true, store }), "add_watcher", {
+      type: "channel",
+      prompt: "Watch channel changes",
+      name: "any-channel",
+    });
+    expect(general.result.ok).toBe(true);
+    expect(store.watchers[1]).toMatchObject({ type: "channel", monitorChannelId: null, cooldownMinutes: 5, changes: ["all"] });
+
+    const bad = await runTool(makeCtx({ isTrusted: true, store }), "add_watcher", {
+      type: "channel",
+      prompt: "x",
+      changes: "explode",
+    });
+    expect(bad.result.ok).toBe(false);
+    expect(String(bad.result.error)).toMatch(/Unknown change kind "explode"/);
+
+    const check = await runTool(makeCtx({ isTrusted: true, store }), "add_watcher", {
+      type: "check",
+      prompt: "Check channel names and channel statuses; alert #staff about anything odd",
+      every_minutes: 20,
+      changes: "name, roles",
+    });
+    expect(check.result.ok).toBe(true);
+    expect(store.watchers[2]).toMatchObject({
+      type: "check",
+      everyMinutes: 20,
+      cooldownMinutes: 0,
+      monitorChannelId: null,
+      changes: ["renamed", "role"],
+      channelId: "c1",
+    });
+    expect((check.result.data as any).every_minutes).toBe(20);
+    expect((check.result.data as any).scope).toBe("the whole server");
+
+    // Listing includes the new fields.
+    const list = await runTool(makeCtx({ isTrusted: true, store }), "list_watchers", {});
+    expect(list.result.ok).toBe(true);
+    const listed = (list.result.data as any).watchers;
+    expect(listed[2]).toMatchObject({ type: "check", changes: "renamed, role", every_minutes: 20 });
+    expect(listed[0]).toMatchObject({ type: "channel", changes: "renamed, topic, slowmode, nsfw, locked" });
   });
 
   test("tasks can be listed, and cancelled by their creator or the owner — not by other staff", async () => {

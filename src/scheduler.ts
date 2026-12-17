@@ -30,6 +30,6 @@ export function startScheduler(runtime: Runtime, tickMs = 30_000): NodeJS.Timeou
   timer.unref?.();
   const first = setTimeout(run, 8_000);
   first.unref?.();
-  runtime.logger.info("scheduler started", { tickMs, heartbeat: "daily per server", tasks: "scheduled", watchers: "keyword + unanswered + join" });
+  runtime.logger.info("scheduler started", { tickMs, heartbeat: "daily per server", tasks: "scheduled", watchers: "keyword + unanswered + join + channel + check" });
   return timer;
 }

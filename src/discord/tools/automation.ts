@@ -2,6 +2,8 @@ import { INT, STR, objectSchema } from "../../agent/schema.js";
 import { formatLocal, parseSchedule } from "../../schedule.js";
 import { requireGuild } from "../guards.js";
 import { resolveChannel } from "../resolve.js";
+import { describeChanges, parseChangeKinds } from "../../watcher-rules.js";
+import type { WatcherType } from "../../store.js";
 import { ToolError, type ToolContext, type ToolDef } from "./types.js";
 
 /** Resolve an optional channel argument (name / #mention / id) to a text channel id; default = current channel. */
@@ -112,29 +114,43 @@ export const automationTools: ToolDef[] = [
   {
     name: "add_watcher",
     description:
-      "Create a watcher that makes M1 react automatically: type 'keyword' (a message contains one of your phrases), 'unanswered' (a question in a channel gets no reply for N minutes), or 'join' (a human joins the server). When it fires, M1 runs `prompt` and posts the result in the target channel.",
+      "Create a watcher that makes M1 react automatically: 'keyword' (a message contains one of your phrases), 'unanswered' (a question in a channel gets no reply for N minutes), 'join' (a human joins the server), 'channel' (a channel is created, deleted, renamed, or its topic / slowmode / NSFW / lock state / category changes), or 'check' (periodic check-up every `every_minutes`: M1 gets a live server snapshot — channel names, topics/statuses, roles — plus a diff of what changed since the last check, can inspect anything with its tools, and follows `prompt`; reply SKIP when nothing is worth posting). Use 'channel' or 'check' for things like watching channel names, topics, slowmode, lock state, new/deleted channels, or role permissions. When it fires, M1 runs `prompt` and posts the result in the target channel.",
     schema: objectSchema(
       {
-        type: STR("keyword | unanswered | join", { enum: ["keyword", "unanswered", "join"] }),
-        prompt: STR("What M1 should do when the watcher fires.", { maxLength: 1000 }),
+        type: STR("keyword | unanswered | join | channel | check", { enum: ["keyword", "unanswered", "join", "channel", "check"] }),
+        prompt: STR("What M1 should do when the watcher fires — for 'check', what to inspect and when to alert. Be specific and self-contained.", { maxLength: 1000 }),
         name: STR("Short label (optional).", { maxLength: 60 }),
-        channel: STR("Target channel (keyword: where alerts are posted; unanswered: channel to watch and post in; join: welcome channel). Default: this channel."),
-        monitor: STR("keyword only: restrict monitoring to this channel (optional; default all channels)."),
+        channel: STR("Target channel: where alerts are posted (unanswered: the channel to watch and post in; join: welcome channel). Default: this channel."),
+        monitor: STR("Restrict to one channel (keyword: only monitor this channel; channel: only fire for this channel; check: only track this channel instead of the whole server)."),
         match: STR("keyword only: comma-separated words/phrases to watch for."),
+        changes: STR("channel/check only: comma-separated change kinds to react to — created, deleted, renamed, topic, slowmode, nsfw, locked, category, role, all (aliases: name, status, roles). Default: all."),
         minutes: INT("unanswered only: minutes without a reply before firing (default 60).", { minimum: 1, maximum: 1440 }),
-        cooldown_minutes: INT("Minimum minutes between triggers (defaults: keyword 10, unanswered 60, join 0).", { minimum: 0, maximum: 10080 }),
+        every_minutes: INT("check only: minutes between automatic check-ups (default 15).", { minimum: 1, maximum: 1440 }),
+        cooldown_minutes: INT("Minimum minutes between triggers (defaults: keyword 10, unanswered 60, join 0, channel 5, check 0).", { minimum: 0, maximum: 10080 }),
       },
       ["type", "prompt"],
     ),
     write: true,
     execute: async (ctx, args) => {
       const guild = requireGuild(ctx);
-      const type = String(args.type) as "keyword" | "unanswered" | "join";
+      const type = String(args.type) as WatcherType;
       const prompt = String(args.prompt).trim();
       if (!prompt) throw new ToolError("`prompt` cannot be empty.");
       const channelId = targetChannelId(ctx, args.channel);
       const channelName = guild.channels.cache.get(channelId)?.name ?? channelId;
       const cooldownOpt = typeof args.cooldown_minutes === "number" ? args.cooldown_minutes : undefined;
+      const monitorId =
+        args.monitor !== undefined && args.monitor !== null && String(args.monitor).trim() !== ""
+          ? targetChannelId(ctx, args.monitor)
+          : null;
+      const monitorName = monitorId ? guild.channels.cache.get(monitorId)?.name ?? monitorId : null;
+      const changeKinds = (): string[] => {
+        try {
+          return parseChangeKinds(typeof args.changes === "string" ? args.changes : undefined);
+        } catch (err) {
+          throw new ToolError((err as Error).message);
+        }
+      };
 
       if (type === "keyword") {
         const keywords = String(args.match ?? "")
@@ -142,9 +158,6 @@ export const automationTools: ToolDef[] = [
           .map((k) => k.trim())
           .filter(Boolean);
         if (keywords.length === 0) throw new ToolError("Keyword watchers need `match`: comma-separated words or phrases.");
-        const monitorId = args.monitor !== undefined && args.monitor !== null && String(args.monitor).trim() !== ""
-          ? targetChannelId(ctx, args.monitor)
-          : null;
         const name = (args.name ? String(args.name) : `keyword-${keywords[0]}`).slice(0, 60);
         const watcher = await ctx.store.addWatcher(ctx.guildId, {
           name,
@@ -164,7 +177,7 @@ export const automationTools: ToolDef[] = [
           type,
           keywords,
           posts_in: `#${channelName}`,
-          watching: monitorId ? `#${guild.channels.cache.get(monitorId)?.name ?? monitorId}` : "all channels",
+          watching: monitorName ? `#${monitorName}` : "all channels",
           cooldown_minutes: watcher.cooldownMinutes,
         };
       }
@@ -191,6 +204,62 @@ export const automationTools: ToolDef[] = [
           watches: `#${channelName}`,
           minutes,
           cooldown_minutes: watcher.cooldownMinutes,
+        };
+      }
+      if (type === "channel") {
+        const kinds = changeKinds();
+        const name = (args.name ? String(args.name) : `channel-${channelName}`).slice(0, 60);
+        const watcher = await ctx.store.addWatcher(ctx.guildId, {
+          name,
+          type,
+          prompt,
+          channelId,
+          monitorChannelId: monitorId,
+          changes: kinds,
+          cooldownMinutes: cooldownOpt ?? 5,
+          createdBy: ctx.userId,
+          enabled: true,
+        });
+        ctx.logger.info("watcher added via chat", { guildId: ctx.guildId, watcherId: watcher.id, type, by: ctx.userId });
+        return {
+          watcher_id: watcher.id,
+          name: watcher.name,
+          type,
+          changes: describeChanges(kinds),
+          watching: monitorName ? `#${monitorName}` : "every channel in the server (including new and deleted ones)",
+          posts_in: `#${channelName}`,
+          cooldown_minutes: watcher.cooldownMinutes,
+          note: "Fires automatically when a matching channel change happens — renames, topics, slowmode, NSFW, lock state (@everyone send permission), category moves, new or deleted channels.",
+        };
+      }
+      if (type === "check") {
+        const kinds = changeKinds();
+        const everyMinutes =
+          typeof args.every_minutes === "number" ? Math.max(1, Math.min(1440, Math.floor(args.every_minutes))) : 15;
+        const name = (args.name ? String(args.name) : `check-${channelName}`).slice(0, 60);
+        const watcher = await ctx.store.addWatcher(ctx.guildId, {
+          name,
+          type,
+          prompt,
+          channelId,
+          monitorChannelId: monitorId,
+          changes: kinds,
+          everyMinutes,
+          cooldownMinutes: cooldownOpt ?? 0,
+          createdBy: ctx.userId,
+          enabled: true,
+        });
+        ctx.logger.info("watcher added via chat", { guildId: ctx.guildId, watcherId: watcher.id, type, by: ctx.userId });
+        return {
+          watcher_id: watcher.id,
+          name: watcher.name,
+          type,
+          every_minutes: everyMinutes,
+          changes: describeChanges(kinds),
+          scope: monitorName ? `#${monitorName}` : "the whole server",
+          posts_in: `#${channelName}`,
+          cooldown_minutes: watcher.cooldownMinutes,
+          note: "Runs on the scheduler (first check within ~30s, then every interval). Each run gives M1 a live server snapshot — channel names, topics, slowmode, NSFW, lock state, categories, roles — plus a diff of what changed since the last check; it can inspect more with its tools and only posts when `prompt` says something is worth reporting (otherwise replies SKIP).",
         };
       }
       const name = (args.name ? String(args.name) : `join-${channelName}`).slice(0, 60);
@@ -226,6 +295,9 @@ export const automationTools: ToolDef[] = [
           keywords: w.type === "keyword" ? (w.keywords ?? []) : undefined,
           monitor_channel_id: w.monitorChannelId ?? undefined,
           minutes: w.minutes,
+          changes: w.type === "channel" || w.type === "check" ? describeChanges(w.changes) : undefined,
+          every_minutes: w.type === "check" ? (w.everyMinutes ?? 15) : undefined,
+          last_checked: w.type === "check" && w.lastCheckAt ? formatLocal(new Date(w.lastCheckAt)) : undefined,
           channel_id: w.channelId,
           cooldown_minutes: w.cooldownMinutes,
           created_by: w.createdBy,

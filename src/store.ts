@@ -74,7 +74,34 @@ export interface ScheduledTask {
   lastStatus?: string;
 }
 
-export type WatcherType = "keyword" | "unanswered" | "join";
+export type WatcherType = "keyword" | "unanswered" | "join" | "channel" | "check";
+
+/** Snapshot of one guild channel's name + "status" fields, used by channel/check watchers. */
+export interface ChannelState {
+  name: string;
+  /** text | voice | category | announcement | stage | forum | media */
+  type: string;
+  /** Category name, or null when the channel sits at the root. */
+  parent: string | null;
+  topic: string | null;
+  /** Slowmode in seconds (text-like channels only). */
+  slowmode: number | null;
+  nsfw: boolean | null;
+  /** True when @everyone is denied SendMessages (text-like channels only). */
+  locked: boolean | null;
+}
+
+export interface RoleState {
+  name: string;
+  /** Sorted permission names granted to the role. */
+  permissions: string[];
+}
+
+/** Channel + role state remembered by a check watcher between check-ups. */
+export interface GuildSnapshot {
+  channels: Record<string, ChannelState>;
+  roles: Record<string, RoleState>;
+}
 
 export interface Watcher {
   id: string;
@@ -84,12 +111,20 @@ export interface Watcher {
   prompt: string;
   /** Channel where M1 posts the result (for unanswered: the channel that is watched). */
   channelId: string | null;
-  /** Keyword watchers only: restrict monitoring to this channel (null = every channel). */
+  /** Restrict the watcher to one channel (keyword: only monitor this channel; channel: only fire for this channel; check: only track this channel; null = whole server / all channels). */
   monitorChannelId?: string | null;
   /** Keyword watchers: phrases to look for (case-insensitive substring match). */
   keywords?: string[];
   /** Unanswered watchers: minutes without a reply before alerting. */
   minutes?: number;
+  /** Channel + check watchers: only react to these change kinds (e.g. ["renamed","topic"]); ["all"] or undefined = any. */
+  changes?: string[];
+  /** Check watchers: minutes between automatic check-ups (default 15). */
+  everyMinutes?: number;
+  /** Check watchers: ISO time of the last completed check-up. */
+  lastCheckAt?: string;
+  /** Check watchers: channel/role state saved by the last completed check-up, for diffs. */
+  snapshot?: GuildSnapshot;
   cooldownMinutes: number;
   createdBy: string;
   createdAt: string;

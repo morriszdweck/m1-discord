@@ -110,7 +110,7 @@ export function loadConfig(options: LoadOptions = {}): AppConfig {
     allowedGuildIds: splitIds(env.ALLOWED_GUILD_IDS),
     apiKey,
     baseUrl: (env.OPENCODE_BASE_URL ?? "https://opencode.ai/inference/go/openai/v1").replace(/\/+$/, ""),
-    model: (env.OPENCODE_MODEL ?? "deepseek-v4.1-flash").trim(),
+    model: (env.OPENCODE_MODEL ?? "muse-ember-1.1").trim(),
     reasoningEffort: (env.OPENCODE_REASONING_EFFORT ?? "high").trim(),
     dataDir,
     logLevel,

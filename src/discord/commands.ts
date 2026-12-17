@@ -6,7 +6,7 @@ import {
 } from "discord.js";
 import { GoClient } from "../agent/llm.js";
 import { isOwner, type Runtime } from "../runtime.js";
-import { DEFAULT_PERSONA, type GuildConfig } from "../store.js";
+import { DEFAULT_PERSONA, type GuildConfig, type WatcherType } from "../store.js";
 import { chunkMessage, formatDuration, sanitizeOutgoing, shorten } from "../text.js";
 import { runHeartbeat } from "../heartbeat.js";
 import { formatLocal, parseSchedule } from "../schedule.js";
@@ -17,6 +17,8 @@ import { buildToolContext, canInteract, guildKeyOf, invocationFromInteraction, i
 import { getTool } from "./tools/index.js";
 import { ToolError } from "./tools/types.js";
 import { activeRuns, stopGuild } from "../control.js";
+import { runWatcherManually } from "../watchers.js";
+import { describeChanges, parseChangeKinds } from "../watcher-rules.js";
 
 const agentCommand = new SlashCommandBuilder()
   .setName("agent")
@@ -141,17 +143,18 @@ const agentCommand = new SlashCommandBuilder()
   .addSubcommand((s) =>
     s
       .setName("watch")
-      .setDescription("Watchers: M1 reacts on its own to keywords, unanswered questions, or new joins (owner)")
+      .setDescription("Watchers: react to keywords, questions, joins, channel changes, or periodic checks (owner)")
       .addStringOption((o) =>
         o
           .setName("action")
-          .setDescription("add, list, remove, or toggle")
+          .setDescription("add, list, remove, toggle, or run")
           .setRequired(true)
           .addChoices(
             { name: "add", value: "add" },
             { name: "list", value: "list" },
             { name: "remove", value: "remove" },
             { name: "toggle", value: "toggle" },
+            { name: "run", value: "run" },
           ),
       )
       .addStringOption((o) =>
@@ -162,22 +165,35 @@ const agentCommand = new SlashCommandBuilder()
             { name: "keyword — a message contains a phrase", value: "keyword" },
             { name: "unanswered — a question with no reply for N minutes", value: "unanswered" },
             { name: "join — someone joins the server", value: "join" },
+            { name: "channel — a channel is created, deleted, renamed, or its topic/status changes", value: "channel" },
+            { name: "check — periodic check-up: M1 inspects channels, roles, messages, …", value: "check" },
           ),
       )
-      .addStringOption((o) => o.setName("name").setDescription("Short name (add), or watcher name/id (remove, toggle)").setMaxLength(60))
-      .addStringOption((o) => o.setName("prompt").setDescription("add: what M1 should do when the watcher fires").setMaxLength(1000))
+      .addStringOption((o) => o.setName("name").setDescription("Short name (add), or watcher name/id (remove, toggle, run)").setMaxLength(60))
+      .addStringOption((o) => o.setName("prompt").setDescription("add: what M1 should do when it fires (check: what to inspect and when to alert)").setMaxLength(1000))
       .addChannelOption((o) =>
-        o.setName("channel").setDescription("add: where M1 posts (keyword: alert channel; unanswered: channel to watch; join: welcome channel)"),
+        o.setName("channel").setDescription("add: alert channel to post in (unanswered: channel to watch; join: welcome channel)"),
       )
-      .addChannelOption((o) => o.setName("monitor").setDescription("add (keyword only): restrict monitoring to this channel"))
+      .addChannelOption((o) =>
+        o.setName("monitor").setDescription("add: restrict to one channel (keyword: monitor it; channel: fire for it; check: track it)"),
+      )
       .addStringOption((o) => o.setName("match").setDescription("add (keyword): comma-separated words/phrases to watch for").setMaxLength(300))
+      .addStringOption((o) =>
+        o
+          .setName("changes")
+          .setDescription("channel/check: created, deleted, renamed, topic, slowmode, nsfw, locked, category, role, all")
+          .setMaxLength(200),
+      )
       .addIntegerOption((o) =>
         o.setName("minutes").setDescription("add (unanswered): minutes without a reply before alerting (default 60)").setMinValue(1).setMaxValue(1440),
       )
       .addIntegerOption((o) =>
+        o.setName("every_minutes").setDescription("add (check): minutes between automatic check-ups (default 15)").setMinValue(1).setMaxValue(1440),
+      )
+      .addIntegerOption((o) =>
         o
           .setName("cooldown_minutes")
-          .setDescription("add: minimum minutes between triggers (defaults: keyword 10, unanswered 60, join 0)")
+          .setDescription("add: min minutes between triggers (defaults: keyword 10, unanswered 60, join 0, channel 5, check 0)")
           .setMinValue(0)
           .setMaxValue(10080),
       )
@@ -237,7 +253,7 @@ function helpText(botName: string, budgetLine: string): string {
     "• `@M1 remember that event promos go in #events`",
     "**Always-on:** every day I wake up on my own, do a read-only check-up of the server and post a short report. `/agent heartbeat` views or changes the time/channel; `run_now:true` runs one now.",
     "**Scheduled tasks:** just ask me in chat — \"every hour, continue the archive batch in #general\" or \"post a good-morning message daily at 09:00\" — or use `/agent task action:add name:morning when:\"daily 09:00\" prompt:\"…\"`. Also supports `every 30m`, `weekdays 08:30`, `weekly mon 10:00`, `in 2h`, `once 2026-12-16 18:00`. `/agent task action:list` shows them.",
-    "**Watchers:** ask me in chat (\"watch for 'refund' and alert #staff\") or use `/agent watch action:add type:keyword name:refunds match:\"refund,chargeback\" channel:#staff prompt:\"…\"` — or `type:unanswered channel:#support minutes:60` (question with no reply) or `type:join channel:#general` (new member). `/agent watch action:list` shows them.",
+    "**Watchers:** ask me in chat (\"watch for 'refund' and alert #staff\", \"alert me when a channel is renamed or its topic changes\", \"check channel names and statuses every 30m\") or use `/agent watch action:add` — `type:keyword` (match:\"refund,chargeback\"), `type:unanswered` (minutes:60), `type:join`, `type:channel` (changes:renamed,topic,slowmode,nsfw,locked,category,created,deleted) or `type:check` (every_minutes:15: M1 inspects the server and only posts if something needs attention). `/agent watch action:list` shows them; `action:run name:…` tests one now.",
     "**Member DMs:** staff can ask me to `send_dm` to one member at a time, or use `/agent dm member:@sam message:\"…\"`. Cooldowns are enforced: each person can only be DM'd once per cooldown window (bot-wide), and each requester has an hourly cap.",
     budgetLine,
     "**Stop:** `/agent stop` — or just say `stop` (mention me, or reply to my message) — aborts whatever I'm doing in this server: chat turns, scheduled tasks, watchers, the heartbeat. Staff only.",
@@ -252,7 +268,12 @@ async function handleAgent(runtime: Runtime, interaction: ChatInputCommandIntera
   const guildId = interaction.guildId ? guildKeyOf(interaction.guildId, interaction.user.id) : null;
 
   if (sub === "help") {
-    await ephemeral(interaction, helpText(runtime.client.user.username, helpBudgetLine(runtime)));
+    // The guide is longer than one Discord message (2000-char cap), so send it as ephemeral chunks.
+    const chunks = chunkMessage(helpText(runtime.client.user.username, helpBudgetLine(runtime)), 1_800);
+    await ephemeral(interaction, chunks[0] ?? "…");
+    for (const chunk of chunks.slice(1)) {
+      await interaction.followUp({ content: chunk, flags: MessageFlags.Ephemeral }).catch(() => undefined);
+    }
     return;
   }
 
@@ -594,7 +615,7 @@ async function handleAgent(runtime: Runtime, interaction: ChatInputCommandIntera
         if (watchers.length === 0) {
           await ephemeral(
             interaction,
-            'No watchers yet. Add one: `/agent watch action:add type:keyword name:refunds match:"refund,chargeback" channel:#staff prompt:"Alert the staff about this message."` — or `type:unanswered channel:#support minutes:60`, or `type:join channel:#general`.',
+            'No watchers yet. Add one: `/agent watch action:add type:keyword name:refunds match:"refund,chargeback" channel:#staff prompt:"Alert the staff about this message."` — or `type:unanswered channel:#support minutes:60`, `type:join channel:#general`, `type:channel changes:renamed,topic channel:#staff`, or `type:check every_minutes:15 channel:#staff prompt:"Check channel names and statuses; alert #staff if anything looks wrong."`',
           );
           return;
         }
@@ -604,18 +625,22 @@ async function handleAgent(runtime: Runtime, interaction: ChatInputCommandIntera
               ? `keywords: ${(w.keywords ?? []).join(", ")} · watching ${w.monitorChannelId ? `<#${w.monitorChannelId}>` : "all channels"}`
               : w.type === "unanswered"
                 ? `no reply for ${w.minutes ?? 60}m`
-                : "on new member join";
+                : w.type === "channel"
+                  ? `channel changes: ${describeChanges(w.changes)} · watching ${w.monitorChannelId ? `<#${w.monitorChannelId}>` : "all channels"}`
+                  : w.type === "check"
+                    ? `check every ${w.everyMinutes ?? 15}m · changes: ${describeChanges(w.changes)} · scope: ${w.monitorChannelId ? `<#${w.monitorChannelId}>` : "whole server"} · last check: ${w.lastCheckAt ? formatLocal(new Date(w.lastCheckAt)) : "never"}`
+                    : "on new member join";
           return `• \`${w.id}\` ${w.enabled ? "🟢" : "⚪"} **${w.name}** [${w.type}] — ${extra} → posts in ${w.channelId ? `<#${w.channelId}>` : "—"} · cooldown ${w.cooldownMinutes}m · last: ${w.lastTriggeredAt ? formatLocal(new Date(w.lastTriggeredAt)) : "never"}`;
         });
         await ephemeral(interaction, `**Watchers (${watchers.length})**\n${lines.join("\n")}`);
         return;
       }
       if (action === "add") {
-        const type = interaction.options.getString("type") as "keyword" | "unanswered" | "join" | null;
+        const type = interaction.options.getString("type") as WatcherType | null;
         const prompt = (interaction.options.getString("prompt") ?? "").trim();
         const nameOpt = (interaction.options.getString("name") ?? "").trim();
         if (!type) {
-          await ephemeral(interaction, "Pass `type`: keyword, unanswered, or join.");
+          await ephemeral(interaction, "Pass `type`: keyword, unanswered, join, channel, or check.");
           return;
         }
         if (!prompt) {
@@ -626,7 +651,17 @@ async function handleAgent(runtime: Runtime, interaction: ChatInputCommandIntera
         const monitorOpt = interaction.options.getChannel("monitor");
         const cooldownOpt = interaction.options.getInteger("cooldown_minutes");
         const minutesOpt = interaction.options.getInteger("minutes");
+        const everyOpt = interaction.options.getInteger("every_minutes");
         const name = (nameOpt || `${type}-${Math.random().toString(36).slice(2, 6)}`).slice(0, 60);
+        let changeKinds: string[] = ["all"];
+        if (type === "channel" || type === "check") {
+          try {
+            changeKinds = parseChangeKinds(interaction.options.getString("changes"));
+          } catch (err) {
+            await ephemeral(interaction, (err as Error).message);
+            return;
+          }
+        }
 
         if (type === "keyword") {
           const keywords = (interaction.options.getString("match") ?? "")
@@ -681,6 +716,46 @@ async function handleAgent(runtime: Runtime, interaction: ChatInputCommandIntera
           );
           return;
         }
+        if (type === "channel") {
+          const watcher = await runtime.store.addWatcher(guildId, {
+            name,
+            type,
+            prompt,
+            channelId: channelOpt?.id ?? interaction.channelId,
+            monitorChannelId: monitorOpt?.id ?? null,
+            changes: changeKinds,
+            cooldownMinutes: cooldownOpt ?? 5,
+            createdBy: interaction.user.id,
+            enabled: true,
+          });
+          runtime.logger.info("watcher added", { guildId, watcherId: watcher.id, name: watcher.name, type });
+          await ephemeral(
+            interaction,
+            `Watcher **${watcher.name}** (\`${watcher.id}\`) added.\n• Fires on channel changes (${describeChanges(changeKinds)})${monitorOpt ? ` in <#${monitorOpt.id}>` : " anywhere in the server"} — renames, topics, slowmode, NSFW, lock state, category moves, new/deleted channels\n• Posts in <#${watcher.channelId}>\n• Cooldown: ${watcher.cooldownMinutes}m`,
+          );
+          return;
+        }
+        if (type === "check") {
+          const everyMinutes = everyOpt ?? 15;
+          const watcher = await runtime.store.addWatcher(guildId, {
+            name,
+            type,
+            prompt,
+            channelId: channelOpt?.id ?? interaction.channelId,
+            monitorChannelId: monitorOpt?.id ?? null,
+            changes: changeKinds,
+            everyMinutes,
+            cooldownMinutes: cooldownOpt ?? 0,
+            createdBy: interaction.user.id,
+            enabled: true,
+          });
+          runtime.logger.info("watcher added", { guildId, watcherId: watcher.id, name: watcher.name, type });
+          await ephemeral(
+            interaction,
+            `Watcher **${watcher.name}** (\`${watcher.id}\`) added.\n• Runs a check-up every ${everyMinutes}m${monitorOpt ? ` for <#${monitorOpt.id}>` : " across the server"} — M1 gets a live snapshot (channel names, topics/statuses, roles) plus what changed since the last check (${describeChanges(changeKinds)})\n• Posts in <#${watcher.channelId}> only when something is worth reporting (SKIP stays silent)\n• First check within ~30s · cooldown ${watcher.cooldownMinutes}m`,
+          );
+          return;
+        }
         const watcher = await runtime.store.addWatcher(guildId, {
           name,
           type: "join",
@@ -707,6 +782,16 @@ async function handleAgent(runtime: Runtime, interaction: ChatInputCommandIntera
         const enabled = interaction.options.getBoolean("enabled") ?? !watcher.enabled;
         await runtime.store.updateWatcher(guildId, watcher.id, { enabled });
         await ephemeral(interaction, `Watcher **${watcher.name}** is now ${enabled ? "on" : "off"}.`);
+        return;
+      }
+      if (action === "run") {
+        await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+        const ran = await runWatcherManually(runtime, guild, watcher, interaction.user.username);
+        await interaction.editReply({
+          content: ran
+            ? `Watcher **${watcher.name}** ran — it posted in <#${watcher.channelId}> unless its reply was SKIP.`
+            : `Watcher **${watcher.name}** didn't run (it may already be running, its target channel may be missing, or its creator is over their usage limit).`,
+        });
         return;
       }
       await runtime.store.removeWatcher(guildId, watcher.id);

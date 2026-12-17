@@ -35,7 +35,7 @@ describe("loadConfig", () => {
     expect(cfg.maxSteps).toBe(30);
     expect(cfg.confirmTtlSeconds).toBe(30);
     expect(cfg.logLevel).toBe("info");
-    expect(cfg.model).toBe("deepseek-v4.1-flash");
+    expect(cfg.model).toBe("muse-ember-1.1");
     expect(cfg.reasoningEffort).toBe("high");
     expect(cfg.baseUrl).toBe("https://opencode.ai/inference/go/openai/v1");
     expect(cfg.dmCooldownMinutes).toBe(15);

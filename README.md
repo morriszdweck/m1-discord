@@ -6,7 +6,7 @@ M1 is an open-source, self-hosted Discord agent that runs your servers for you. 
 (`/agent persona …`), and it acts on it with 41 tools covering channels, roles, permissions, members,
 messages, threads, invites, notes, member DMs — plus scheduling and watchers. It answers anyone in your server (within what they can see),
 remembers things, runs a **daily read-only heartbeat**, executes **scheduled tasks**, and watches for
-**keywords, unanswered questions and new joins** — while real server changes stay gated by Discord
+**keywords, unanswered questions, new joins, channel changes** (renames, topics, slowmode, NSFW, lock state, new/deleted channels, roles) and **periodic server check-ups** — while real server changes stay gated by Discord
 permissions and M1's own judgment about what looks harmful or reckless. Every person also gets a
 **8M-token budget per rolling hour**, so no single user can burn through your shared API quota.
 
@@ -14,7 +14,7 @@ permissions and M1's own judgment about what looks harmful or reckless. Every pe
 >
 > **Live status:** M1's Discord presence shows what it is doing right now — `Watching over N servers` when idle, `Watching #general` / `Watching the morning task` / `Watching the daily check-up` while working (`+N more` when runs overlap). Status labels stay general — no server names. `/agent status` shows the same under *Doing right now*.
 
-- **Brain:** DeepSeek V4.1 Flash (`deepseek-v4.1-flash`, thinking effort `high`) through OpenCode Go.
+- **Brain:** Muse Ember 1.1 (`muse-ember-1.1`, thinking effort `high`) through OpenCode Go.
 - **Runtime:** Bun + TypeScript + discord.js v14. No database server, no build step, no native deps — runs on a Raspberry Pi.
 - **Persistence:** JSON files under `data/` (atomic writes, auto-flushed) so memory and settings survive restarts.
 
@@ -55,8 +55,8 @@ bun run start          # starts M1 (reads .env)
 | `ALLOWED_GUILD_IDS` | Optional comma-separated guild IDs M1 may operate in. Empty = every server it is in. |
 | `OPENCODE_API_KEY` | **Your own** API key (OpenCode Go, or whatever your `OPENCODE_BASE_URL` endpoint expects). Never commit `.env`. |
 | `OPENCODE_BASE_URL` | Default `https://opencode.ai/inference/go/openai/v1` (OpenCode Go's OpenAI-compatible endpoint). |
-| `OPENCODE_MODEL` | Default `deepseek-v4.1-flash`. |
-| `OPENCODE_REASONING_EFFORT` | `high` by default; use `off` to omit the field. |
+| `OPENCODE_MODEL` | Default `muse-ember-1.1` (Muse Ember 1.1). |
+| `OPENCODE_REASONING_EFFORT` | `high` by default (Muse Ember 1.1 supports `minimal` / `low` / `medium` / `high` / `xhigh` / `max`); use `off` to omit the field. |
 | `DATA_DIR` | Where JSON state lives (default `./data`). |
 | `LOG_LEVEL` | `debug` \| `info` \| `warn` \| `error`. |
 | `HEALTH_HOST` / `HEALTH_PORT` | Health endpoint (default `127.0.0.1:8790`). `GET /health` returns JSON. |
@@ -96,7 +96,7 @@ No `DISCORD_OWNER_ID`? On first start M1 logs a one-time claim code; the first p
 | `/agent memberadmin enabled:<bool>` | owner | Let server admins (*Manage Server* / *Administrator*) use admin tools (default **on**). |
 | `/agent heartbeat [enabled] [hour] [channel] [run_now]` | owner | Daily read-only check-up: view/change time & channel, or run one now. |
 | `/agent task action:<add\|list\|remove\|run> …` | owner | Scheduled tasks: `name`, `when`, `prompt`, `channel`. |
-| `/agent watch action:<add\|list\|remove\|toggle> …` | owner | Watchers: `type` (`keyword`/`unanswered`/`join`), `name`, `prompt`, `channel`, `match`, `monitor`, `minutes`, `cooldown_minutes`. |
+| `/agent watch action:<add\|list\|remove\|toggle\|run> …` | owner | Watchers: `type` (`keyword`/`unanswered`/`join`/`channel`/`check`), `name`, `prompt`, `channel`, `match`, `changes`, `monitor`, `minutes`, `every_minutes`, `cooldown_minutes`. `action:run name:…` tests one now. |
 | `/agent dm member:@user message:…` | owner / staff | Send a direct message to a server member from M1. Per-person cooldown and hourly requester cap apply. |
 | `/agent stop` | owner / staff | Abort everything M1 is currently running in this server (chat turns, `/ask`, scheduled tasks, watchers, heartbeat). In chat, saying `stop` / `halt` / `abort` (mentioning M1 or replying to it) does the same. |
 | `/agent pause` / `/agent resume` | owner | Mute/unmute M1 in this server. |
@@ -110,7 +110,7 @@ No `DISCORD_OWNER_ID`? On first start M1 logs a one-time claim code; the first p
 
 **Write (staff only):** `send_message`, `edit_message`, `pin_message`, `unpin_message`, `create_channel`, `edit_channel`, `set_channel_permissions`, `create_role`, `edit_role`, `set_role_position`, `add_role_to_member`, `remove_role_from_member`, `timeout_member`, `unban_member`, `move_member`, `create_invite`, `create_thread`, `archive_thread`, `add_reaction`, `remember`, `forget`.
 
-**Automation (staff only):** `schedule_task`, `list_scheduled_tasks`, `cancel_scheduled_task`, `add_watcher`, `list_watchers`, `remove_watcher` — so M1 can set up recurring/one-off jobs and watchers itself when asked in chat ("every hour, continue the batch in #general"); it never has to claim it lacks a scheduler.
+**Automation (staff only):** `schedule_task`, `list_scheduled_tasks`, `cancel_scheduled_task`, `add_watcher`, `list_watchers`, `remove_watcher` — so M1 can set up recurring/one-off jobs and watchers itself when asked in chat ("every hour, continue the batch in #general"); it never has to claim it lacks a scheduler. `add_watcher` supports `keyword`, `unanswered`, `join`, `channel` (channel created / deleted / renamed or topic, slowmode, NSFW, lock state, category changed — filter with `changes`) and `check` (periodic server check-up with a live snapshot + diff).
 
 **Member DMs (staff only, rate-limited):** `send_dm` — DM one server member from M1's own account (also `/agent dm`). Bots and the requester themselves are refused; each person can be DM'd once per cooldown window (bot-wide) and each requester has an hourly cap, both persisted in `data/dm-log.json`.
 
@@ -124,12 +124,14 @@ M1 has a built-in scheduler (checks every 30 s, catches up after restarts):
 
 **Scheduled tasks** — create them by asking M1 in chat (staff: `schedule_task` → "every hour, continue the archive batch in #general", "daily 09:00 post a good-morning message") or with `/agent task action:add name:morning when:"daily 09:00" prompt:"…"`. M1 runs the prompt through the normal agent loop at the scheduled time (as the person who created it, so their Discord permissions apply), posts the reply in the task's channel, or stays silent if it replies `SKIP`. Schedules: `every 30m`, `hourly`/`every hour`, `every 6h`, `daily 09:00` (bare `daily` = 09:00), `weekdays 08:30`, `weekly mon 10:00`, `in 2h`, `once 2026-12-16 18:00`, or a bare `09:00`. One-off tasks disable themselves; recurring ones advance before running so a crash can never double-fire. Staff can cancel their own tasks (owner: any).
 
-**Watchers** — three types:
+**Watchers** — five types:
 - `keyword`: fires when a message contains any of your phrases (`match:"refund,chargeback"`), optionally only in `monitor:#support`, and posts the result in `channel`. Good for "alert staff when someone says X" or "auto-answer when someone asks Y".
 - `unanswered`: polls `channel`; if the newest message there is a question (contains `?` or "anyone/how do I/…") with no reply after `minutes` (default 60), M1 runs the prompt (e.g. nudge staff in a staff channel). Never fires twice for the same message.
 - `join`: runs when a human joins — welcome messages, role assignment, screening, etc.
+- `channel`: fires when a channel is created, deleted, renamed, moved to another category, or its **status** changes — topic edited, slowmode changed, NSFW toggled, or locked/unlocked (`@everyone` send permission). The trigger text lists every changed field with old → new values. `monitor` limits it to one channel, and `changes` filters the kinds (`created`, `deleted`, `renamed`, `topic`, `slowmode`, `nsfw`, `locked`, `category`; aliases `name`, `status`; default `all`). Default cooldown 5 min.
+- `check`: a periodic check-up every `every_minutes` (default 15; first run within ~30 s of creation). Each run M1 gets a **live server snapshot** — channel names, categories, topics, slowmode, NSFW, lock state, roles and member count — plus a **diff of everything that changed since the last check**: new/deleted/renamed channels, channel status changes, and role changes (new/deleted/renamed roles, permission gains/losses such as "`@Mods` gained Administrator"). It can then use its tools to inspect messages, members, threads and anything deeper, follows your `prompt` (e.g. "check channel names and channel statuses; alert #staff about anything odd"), and stays silent by replying `SKIP` when nothing is worth posting. `monitor` scopes it to one channel, `changes` filters which changes are reported, default cooldown 0. Snapshots and check times are saved on the watcher, so restarts keep the diff baseline.
 
-Every watcher has a cooldown, runs as its creator, and can be turned off with `/agent watch action:toggle`. Staff can also add/list/remove watchers from chat via M1's `add_watcher` / `list_watchers` / `remove_watcher` tools.
+Every watcher runs as its creator (with that creator's Discord permissions and usage budget), posts in its target channel, and has a cooldown; `/agent watch action:toggle` turns one on or off. Staff can add, list, remove and test them from chat via `add_watcher` / `list_watchers` / `remove_watcher` or `/agent watch action:add|list|remove|toggle|run`; `action:run name:…` triggers a manual test run immediately.
 
 **Member DMs** — staff can ask M1 in chat ("DM @sam that their appeal was approved") or use `/agent dm member:@sam message:"…"`. M1 sends plain text from its own account (up to 1500 characters, split into at most two messages, no mentions). Cooldowns are enforced on every send and persisted in `data/dm-log.json`: each person can be DM'd at most once per `DM_COOLDOWN_MINUTES` (default 60, bot-wide — so several staff can't all DM the same person in a row), and each requester can send at most `DM_HOURLY_LIMIT` (default 5) per rolling hour. Bots, yourself, and members with "DMs from server members" turned off are refused or reported clearly; a failed send does not consume the cooldown. DMs sent *to* M1 remain owner-only.
 
@@ -225,7 +227,7 @@ docker run -d --name m1 --restart unless-stopped --env-file .env -v m1-data:/app
 ## 8. Development
 
 ```bash
-bun test            # 149 offline tests: schema, guards, permissions, optional confirmation gate, access model, store, LLM client, text, heartbeat/scheduler, schedule parser, tasks, watchers, stop, DM cooldowns/send_dm, usage budgets
+bun test            # 166 offline tests: schema, guards, permissions, optional confirmation gate, access model, store, LLM client, text, heartbeat/scheduler, schedule parser, tasks, watchers (incl. channel/role snapshots, diffs, check-up runs), stop, DM cooldowns/send_dm, usage budgets
 bun run typecheck   # tsc --noEmit
 bun run build       # emit dist/ (optional; Bun runs src/ directly)
 ```
@@ -252,7 +254,8 @@ src/usage.ts              per-person token budget meter (rolling window, 8M/h de
 src/heartbeat.ts          daily read-only check-up + tick logic
 src/schedule.ts           friendly schedule parser ("daily 09:00", "every 6h", "in 2h"…) + next-run maths
 src/tasks.ts              scheduled tasks: run + due-task tick
-src/watchers.ts           keyword / unanswered / join watchers + member-join event hook
+src/watchers.ts           keyword / unanswered / join / channel / check watchers: channel+role snapshots, diffs, digests, event hooks
+src/watcher-rules.ts      change-kind vocabulary + filters for channel / check watchers
 src/scheduler.ts          the 30 s scheduler loop that drives heartbeat, tasks and watchers
 src/control.ts            registry of active runs + per-guild stop (abort signals)
 src/presence.ts           dynamic Discord status ("Watching …") driven by active runs
