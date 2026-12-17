@@ -107,7 +107,6 @@ export async function runScheduledTask(
         ctx,
         system,
         user,
-        maxSteps: 12,
         logger: runtime.logger.child({ guildId: guild.id, channelId: channel.id, taskId: task.id }),
         sessionId: `${guild.id}:task:${task.id}`,
         signal: run.controller.signal,

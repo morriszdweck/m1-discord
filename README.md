@@ -14,7 +14,7 @@ permissions and M1's own judgment about what looks harmful or reckless. Every pe
 >
 > **Live status:** M1's Discord presence shows what it is doing right now — `Watching over N servers` when idle, `Watching #general` / `Watching the morning task` / `Watching the daily check-up` while working (`+N more` when runs overlap). Status labels stay general — no server names. `/agent status` shows the same under *Doing right now*.
 
-- **Brain:** Muse Ember 1.1 (`muse-ember-1.1`, thinking effort `high`) through OpenCode Go.
+- **Brain:** DeepSeek V4.1 Flash (`deepseek-v4.1-flash`, thinking effort `high`) through OpenCode Go.
 - **Runtime:** Bun + TypeScript + discord.js v14. No database server, no build step, no native deps — runs on a Raspberry Pi.
 - **Persistence:** JSON files under `data/` (atomic writes, auto-flushed) so memory and settings survive restarts.
 
@@ -55,12 +55,11 @@ bun run start          # starts M1 (reads .env)
 | `ALLOWED_GUILD_IDS` | Optional comma-separated guild IDs M1 may operate in. Empty = every server it is in. |
 | `OPENCODE_API_KEY` | **Your own** API key (OpenCode Go, or whatever your `OPENCODE_BASE_URL` endpoint expects). Never commit `.env`. |
 | `OPENCODE_BASE_URL` | Default `https://opencode.ai/inference/go/openai/v1` (OpenCode Go's OpenAI-compatible endpoint). |
-| `OPENCODE_MODEL` | Default `muse-ember-1.1` (Muse Ember 1.1). |
-| `OPENCODE_REASONING_EFFORT` | `high` by default (Muse Ember 1.1 supports `minimal` / `low` / `medium` / `high` / `xhigh` / `max`); use `off` to omit the field. |
+| `OPENCODE_MODEL` | Default `deepseek-v4.1-flash`. |
+| `OPENCODE_REASONING_EFFORT` | `high` by default; use `off` to omit the field. |
 | `DATA_DIR` | Where JSON state lives (default `./data`). |
 | `LOG_LEVEL` | `debug` \| `info` \| `warn` \| `error`. |
 | `HEALTH_HOST` / `HEALTH_PORT` | Health endpoint (default `127.0.0.1:8790`). `GET /health` returns JSON. |
-| `AGENT_MAX_STEPS` | Max tool-calling rounds per turn (default `10`). |
 | `CONFIRM_TTL_SECONDS` | How long a pending confirmation stays valid when confirmations are turned on (default `900`). |
 | `DM_COOLDOWN_MINUTES` | Per-person cooldown for member DMs sent by M1, bot-wide (default `60`; `0` disables the per-person cooldown). |
 | `DM_HOURLY_LIMIT` | Max member DMs one requester can send per rolling hour (default `5`). |
@@ -74,7 +73,9 @@ No `DISCORD_OWNER_ID`? On first start M1 logs a one-time claim code; the first p
 ## 3. Talking to M1
 
 - **Mention** it, **reply** to one of its messages, or **DM** it (owner only). Mentioning a role with the bot's name, or any role the bot itself holds, also counts as addressing it.
-- `/ask prompt:<…>` runs a task and replies in place.
+- `/ask prompt:<…>` runs a task and replies in place, showing live progress the same way.
+- **Live status:** while M1 works on a message it replies with `*working…*` and edits that message as it goes — e.g. `*working…* — reading messages in #general`, `*working…* — editing channel #rules`, `*working…* — thinking…` (edits are throttled and always show the latest activity). When the answer is ready it deletes the status message and replies to your message with the result. `/ask` shows the same progress inside its deferred reply.
+- **No per-turn action limit:** a turn keeps calling tools until the job is done — it is bounded only by `/agent stop` and your usage limit, never by a step counter.
 - `@M1 create a #announcements channel under Staff with slowmode 30`
 - `@M1 give @sam the Helper role and tell them welcome`
 - `@M1 clean up the last 20 messages in #spam` → M1 checks your Discord permissions and does it (no approval prompt).
@@ -227,7 +228,7 @@ docker run -d --name m1 --restart unless-stopped --env-file .env -v m1-data:/app
 ## 8. Development
 
 ```bash
-bun test            # 166 offline tests: schema, guards, permissions, optional confirmation gate, access model, store, LLM client, text, heartbeat/scheduler, schedule parser, tasks, watchers (incl. channel/role snapshots, diffs, check-up runs), stop, DM cooldowns/send_dm, usage budgets
+bun test            # 182 offline tests: schema, guards, permissions, optional confirmation gate, access model, store, LLM client, text, heartbeat/scheduler, schedule parser, tasks, watchers (incl. channel/role snapshots, diffs, check-up runs), stop, DM cooldowns/send_dm, usage budgets, live status message
 bun run typecheck   # tsc --noEmit
 bun run build       # emit dist/ (optional; Bun runs src/ directly)
 ```
@@ -251,6 +252,7 @@ src/discord/commands.ts   slash commands (/agent …, /ask)
 src/discord/tools/*.ts    the 41 tools (incl. dm.ts → send_dm)
 src/dm.ts                 member-DM cooldown throttle (per-person cooldown, hourly requester cap, persistence)
 src/usage.ts              per-person token budget meter (rolling window, 8M/h default; percentage-only notices, reply footer, persistence)
+src/status.ts             live "*working…*" status message: tool → phrase mapping, throttled coalesced edits, delete on finish
 src/heartbeat.ts          daily read-only check-up + tick logic
 src/schedule.ts           friendly schedule parser ("daily 09:00", "every 6h", "in 2h"…) + next-run maths
 src/tasks.ts              scheduled tasks: run + due-task tick

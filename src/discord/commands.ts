@@ -18,6 +18,7 @@ import { getTool } from "./tools/index.js";
 import { ToolError } from "./tools/types.js";
 import { activeRuns, stopGuild } from "../control.js";
 import { runWatcherManually } from "../watchers.js";
+import { WORKING_TEXT, interactionStatus } from "../status.js";
 import { describeChanges, parseChangeKinds } from "../watcher-rules.js";
 
 const agentCommand = new SlashCommandBuilder()
@@ -900,6 +901,9 @@ async function handleAsk(runtime: Runtime, interaction: ChatInputCommandInteract
     return;
   }
   await interaction.deferReply();
+  // Live status in the deferred reply: "*working…*", edited as tools run, replaced by the answer.
+  await interaction.editReply({ content: WORKING_TEXT, allowedMentions: { parse: [] } }).catch(() => undefined);
+  const status = interactionStatus(interaction);
   await runtime.store.appendMessage(inv.guildId, inv.channelId, {
     authorId: inv.authorId,
     authorName: inv.authorName,
@@ -909,7 +913,10 @@ async function handleAsk(runtime: Runtime, interaction: ChatInputCommandInteract
 
   try {
     runtime.stats.turns += 1;
-    const result = await runtime.queue.run(`channel:${inv.channelId}`, () => runAgentTurn(runtime, inv, prompt));
+    const result = await runtime.queue.run(`channel:${inv.channelId}`, () =>
+      runAgentTurn(runtime, inv, prompt, { onProgress: (event) => status.update(event) }),
+    );
+    await status.detach();
     runtime.stats.toolCalls += result.toolCalls;
     runtime.stats.promptTokens += result.usage.prompt;
     runtime.stats.completionTokens += result.usage.completion;
@@ -942,6 +949,7 @@ async function handleAsk(runtime: Runtime, interaction: ChatInputCommandInteract
       bot: true,
     });
   } catch (err) {
+    await status.detach();
     runtime.stats.errors += 1;
     runtime.stats.lastError = (err as Error).message;
     runtime.stats.lastErrorAt = new Date().toISOString();

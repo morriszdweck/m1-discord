@@ -21,7 +21,6 @@ describe("loadConfig", () => {
         DISCORD_OWNER_ID: "123456789012345678",
         EXTRA_OWNER_IDS: "223456789012345678, garbage",
         ALLOWED_GUILD_IDS: "323456789012345678 423456789012345678",
-        AGENT_MAX_STEPS: "999",
         CONFIRM_TTL_SECONDS: "5",
         LOG_LEVEL: "loud",
         DM_COOLDOWN_MINUTES: "15",
@@ -32,10 +31,9 @@ describe("loadConfig", () => {
     });
     expect(cfg.ownerIds).toEqual(["123456789012345678", "223456789012345678"]);
     expect(cfg.allowedGuildIds).toEqual(["323456789012345678", "423456789012345678"]);
-    expect(cfg.maxSteps).toBe(30);
     expect(cfg.confirmTtlSeconds).toBe(30);
     expect(cfg.logLevel).toBe("info");
-    expect(cfg.model).toBe("muse-ember-1.1");
+    expect(cfg.model).toBe("deepseek-v4.1-flash");
     expect(cfg.reasoningEffort).toBe("high");
     expect(cfg.baseUrl).toBe("https://opencode.ai/inference/go/openai/v1");
     expect(cfg.dmCooldownMinutes).toBe(15);

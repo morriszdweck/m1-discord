@@ -3,7 +3,8 @@ import { evaluateMessageWatchers } from "../watchers.js";
 import { beginRun, endRun, stopGuild } from "../control.js";
 import { limitNotice, usageFooter } from "../usage.js";
 import { buildSystemPrompt } from "../agent/prompt.js";
-import { runTool, runTurn, type TurnResult } from "../agent/loop.js";
+import { runTool, runTurn, type TurnProgressEvent, type TurnResult } from "../agent/loop.js";
+import { startMessageStatus } from "../status.js";
 import type { ToolContext } from "./tools/types.js";
 import type { GuildConfig } from "../store.js";
 import { newId } from "../store.js";
@@ -260,7 +261,12 @@ async function handleConfirmation(runtime: Runtime, message: Message, inv: Invoc
   return true;
 }
 
-export async function runAgentTurn(runtime: Runtime, inv: Invocation, prompt: string): Promise<TurnResult> {
+export async function runAgentTurn(
+  runtime: Runtime,
+  inv: Invocation,
+  prompt: string,
+  opts: { onProgress?: (event: TurnProgressEvent) => void } = {},
+): Promise<TurnResult> {
   const ctx = await buildToolContext(runtime, inv);
 
   const allNotes = await runtime.store.listNotes(inv.guildId);
@@ -296,10 +302,10 @@ export async function runAgentTurn(runtime: Runtime, inv: Invocation, prompt: st
       ctx,
       system,
       user: `${inv.authorName} (${inv.authorId}): ${prompt || "(no text)"}`,
-      maxSteps: runtime.config.maxSteps,
       logger: runtime.logger.child({ guildId: inv.guildId, channelId: inv.channelId }),
       sessionId: `${inv.guildId}:${inv.channelId}`,
       signal: run.controller.signal,
+      onProgress: opts.onProgress,
       onUsage: (u) => runtime.usage.add(inv.authorId, u.prompt + u.completion),
       limitReason: () => {
         const block = runtime.usage.blockReason(inv.authorId);
@@ -422,7 +428,16 @@ async function handleMessage(runtime: Runtime, message: Message): Promise<void> 
         return;
       }
       runtime.stats.turns += 1;
-      const result = await runAgentTurn(runtime, inv, prompt);
+      // Live status: reply "*working…*", edit it as tools run, delete it before the real reply.
+      const status = await startMessageStatus(message, inv.channel);
+      let result: TurnResult;
+      try {
+        result = await runAgentTurn(runtime, inv, prompt, { onProgress: (event) => status.update(event) });
+      } catch (err) {
+        await status.finish();
+        throw err;
+      }
+      await status.finish();
       runtime.stats.toolCalls += result.toolCalls;
       runtime.stats.promptTokens += result.usage.prompt;
       runtime.stats.completionTokens += result.usage.completion;

@@ -29,13 +29,19 @@ export interface TurnResult {
 /** Generous output budget: with thinking on "high", 1.8k tokens is spent before the first tool call. */
 const TURN_MAX_TOKENS = 8_000;
 const CONFIRM_PHRASE_MAX_TOKENS = 800;
+/** How many times a length-capped reply is nudged to continue before the turn gives up gracefully. */
+const MAX_LENGTH_NUDGES = 3;
+
+/** Live progress events emitted while a turn runs (used for the "*working…*" status message). */
+export type TurnProgressEvent =
+  | { kind: "thinking"; step: number }
+  | { kind: "tool"; step: number; tool: string; args: Record<string, unknown> };
 
 export interface RunTurnOptions {
   llm: Llm;
   ctx: ToolContext;
   system: string;
   user: string;
-  maxSteps: number;
   logger: Logger;
   sessionId?: string;
   /** Read-only run: only non-mutating tools are offered, and mutating calls are refused. */
@@ -46,6 +52,8 @@ export interface RunTurnOptions {
   onUsage?: (tokens: { prompt: number; completion: number }) => void;
   /** Checked before every model call; a non-null string stops the turn with that message. */
   limitReason?: () => string | null;
+  /** Called before each model call and each tool call so a UI can show what M1 is doing. */
+  onProgress?: (event: TurnProgressEvent) => void;
 }
 
 interface ToolOutcome {
@@ -209,13 +217,24 @@ export async function runTurn(options: RunTurnOptions): Promise<TurnResult> {
   const meter = (u: { promptTokens?: number; completionTokens?: number } | undefined): void => {
     options.onUsage?.({ prompt: u?.promptTokens ?? 0, completion: u?.completionTokens ?? 0 });
   };
+  const emit = (event: TurnProgressEvent): void => {
+    try {
+      options.onProgress?.(event);
+    } catch {
+      /* progress UI must never break a turn */
+    }
+  };
 
-  for (let step = 1; step <= options.maxSteps; step++) {
+  // No step cap: a turn keeps going until the model gives a final answer, it is stopped, the
+  // person's usage limit is reached, or the output-length guard trips.
+  let lengthNudges = 0;
+  for (let step = 1; ; step++) {
     if (signal?.aborted) return stoppedResult();
     const overBudget = limitCheck();
     if (overBudget) return overBudget;
     compactOldToolResults(messages);
     steps = step;
+    emit({ kind: "thinking", step });
     let response;
     try {
       response = await llm.chat({ messages, tools: specs, sessionId, maxTokens: TURN_MAX_TOKENS, signal });
@@ -238,6 +257,25 @@ export async function runTurn(options: RunTurnOptions): Promise<TurnResult> {
       // Cut off by the output-token limit before the model could act: tell it to continue.
       if (response.finishReason === "length") {
         truncated = true;
+        lengthNudges += 1;
+        if (lengthNudges > MAX_LENGTH_NUDGES) {
+          logger.warn("model kept hitting the output-token cap; ending the turn", {
+            step,
+            guildId: ctx.guildId,
+            completionTokens: response.usage?.completionTokens,
+          });
+          return {
+            text:
+              text.trim() ||
+              "My reply kept getting cut off by the output length limit. Try asking for something narrower, or break it into a few smaller steps.",
+            steps,
+            toolCalls: toolCallCount,
+            pending,
+            usage,
+            ms: Date.now() - started,
+            truncated,
+          };
+        }
         logger.warn("model hit the output-token cap; asking it to continue", {
           step,
           guildId: ctx.guildId,
@@ -250,6 +288,7 @@ export async function runTurn(options: RunTurnOptions): Promise<TurnResult> {
         });
         continue;
       }
+      lengthNudges = 0;
       if (response.content?.trim()) text = response.content;
       // An empty "stop" reply is usually a glitch; give the model one nudge before answering generically.
       if (!response.content?.trim() && emptyReplies === 0) {
@@ -273,6 +312,7 @@ export async function runTurn(options: RunTurnOptions): Promise<TurnResult> {
       };
     }
 
+    lengthNudges = 0;
     if (response.content?.trim()) text = response.content;
     for (const call of calls) {
       if (signal?.aborted) return stoppedResult();
@@ -283,6 +323,9 @@ export async function runTurn(options: RunTurnOptions): Promise<TurnResult> {
       } catch {
         parsed = {};
       }
+      const argObject: Record<string, unknown> =
+        parsed && typeof parsed === "object" && !Array.isArray(parsed) ? (parsed as Record<string, unknown>) : {};
+      emit({ kind: "tool", step, tool: call.function.name, args: argObject });
       logger.debug("tool call", { tool: call.function.name, guildId: ctx.guildId });
       const outcome = await runTool(ctx, call.function.name, parsed, { readOnly: options.readOnly });
       if (signal?.aborted) return stoppedResult();
@@ -299,6 +342,7 @@ export async function runTurn(options: RunTurnOptions): Promise<TurnResult> {
       if (signal?.aborted) return stoppedResult();
       const phrasingBudget = limitCheck();
       if (phrasingBudget) return phrasingBudget;
+      emit({ kind: "thinking", step: step + 1 });
       // One last, tool-free pass so the reply is in M1's voice, then hand off to the confirmation UI.
       try {
         const phrasing = await llm.chat({ messages, sessionId, maxTokens: CONFIRM_PHRASE_MAX_TOKENS, signal });
@@ -314,16 +358,4 @@ export async function runTurn(options: RunTurnOptions): Promise<TurnResult> {
       return { text, steps, toolCalls: toolCallCount, pending, usage, ms: Date.now() - started, truncated };
     }
   }
-
-  return {
-    text:
-      text.trim() ||
-      "I hit my action limit for this turn. Say the word and I'll continue from here.",
-    steps,
-    toolCalls: toolCallCount,
-    pending,
-    usage,
-    ms: Date.now() - started,
-    truncated,
-  };
 }

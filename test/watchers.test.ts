@@ -124,7 +124,7 @@ function makeRuntime(opts: { guild: any; store: any; llm: Llm; handlers?: Map<st
   if (opts.handlers) client.on = (event: string, fn: Function) => void opts.handlers!.set(event, fn);
   return {
     client,
-    config: { allowedGuildIds: [], maxSteps: 5, confirmTtlSeconds: 900 },
+    config: { allowedGuildIds: [], confirmTtlSeconds: 900 },
     store: opts.store,
     llm: opts.llm,
     logger: quiet,

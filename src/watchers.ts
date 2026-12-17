@@ -480,7 +480,6 @@ export async function triggerWatcher(
         ctx,
         system,
         user,
-        maxSteps: 10,
         logger: runtime.logger.child({ guildId: guild.id, channelId: channel.id, watcherId: watcher.id }),
         sessionId: `${guild.id}:watcher:${watcher.id}`,
         signal: run.controller.signal,

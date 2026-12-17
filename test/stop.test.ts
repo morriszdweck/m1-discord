@@ -42,7 +42,7 @@ describe("runTurn stop", () => {
     };
     const controller = new AbortController();
     controller.abort();
-    const res = await runTurn({ llm, ctx, system: "s", user: "u", maxSteps: 5, logger: quiet, signal: controller.signal });
+    const res = await runTurn({ llm, ctx, system: "s", user: "u", logger: quiet, signal: controller.signal });
     expect(res.stopped).toBe(true);
     expect(res.text).toMatch(/Stopped/);
     expect(calls).toBe(0);
@@ -59,7 +59,7 @@ describe("runTurn stop", () => {
         throw new Error("aborted");
       },
     };
-    const res = await runTurn({ llm, ctx, system: "s", user: "u", maxSteps: 5, logger: quiet, signal: controller.signal });
+    const res = await runTurn({ llm, ctx, system: "s", user: "u", logger: quiet, signal: controller.signal });
     expect(res.stopped).toBe(true);
     expect(calls).toBe(1);
   });
@@ -74,7 +74,7 @@ describe("runTurn stop", () => {
         return ok("done");
       },
     };
-    const res = await runTurn({ llm, ctx, system: "s", user: "u", maxSteps: 5, logger: quiet, signal: controller.signal });
+    const res = await runTurn({ llm, ctx, system: "s", user: "u", logger: quiet, signal: controller.signal });
     expect(res.stopped).toBeUndefined();
     expect(res.text).toBe("done");
     expect(seen).toBe(controller.signal);
@@ -89,7 +89,7 @@ describe("runTurn stop", () => {
         return ok("partial");
       },
     };
-    const res = await runTurn({ llm, ctx, system: "s", user: "u", maxSteps: 5, logger: quiet, signal: run.controller.signal });
+    const res = await runTurn({ llm, ctx, system: "s", user: "u", logger: quiet, signal: run.controller.signal });
     expect(res.stopped).toBe(true);
     endRun(run);
   });
@@ -99,7 +99,7 @@ describe("runTurn stop", () => {
     const other = beginRun("g2", "chat");
     stopGuild("g1");
     const llm: Llm = { model: "fake", async chat() { return ok("still working"); } };
-    const res = await runTurn({ llm, ctx, system: "s", user: "u", maxSteps: 5, logger: quiet, signal: other.controller.signal });
+    const res = await runTurn({ llm, ctx, system: "s", user: "u", logger: quiet, signal: other.controller.signal });
     expect(res.stopped).toBeUndefined();
     expect(res.text).toBe("still working");
     expect(run.controller.signal.aborted).toBe(true);

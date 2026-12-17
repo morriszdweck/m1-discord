@@ -131,7 +131,6 @@ export async function runHeartbeat(runtime: Runtime, guild: Guild, opts: { manua
         ctx,
         system,
         user: heartbeatUserPrompt(guild.name, today),
-        maxSteps: 10,
         logger: runtime.logger.child({ guildId: guild.id, channelId: channel.id, heartbeat: true }),
         sessionId: `${guild.id}:heartbeat`,
         readOnly: true,
