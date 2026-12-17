@@ -12,7 +12,7 @@ import { runHeartbeat } from "../heartbeat.js";
 import { formatLocal, parseSchedule } from "../schedule.js";
 import { runScheduledTask } from "../tasks.js";
 import { formatWait } from "../dm.js";
-import { formatTokens, limitNotice, usageFooter, usageStatus } from "../usage.js";
+import { limitNotice, usageFooter, usageStatus, windowPhrase } from "../usage.js";
 import { buildToolContext, canInteract, guildKeyOf, invocationFromInteraction, isStaff, runAgentTurn } from "./router.js";
 import { getTool } from "./tools/index.js";
 import { ToolError } from "./tools/types.js";
@@ -221,8 +221,8 @@ async function ephemeral(interaction: ChatInputCommandInteraction, content: stri
 
 function helpBudgetLine(runtime: Runtime): string {
   const usage = runtime.usage;
-  if (!usage.enabled) return "**Usage:** no per-person token limit is configured right now.";
-  return `**Usage:** each person's token usage (prompt + completion) is tracked over a rolling ${usage.windowText} session — every reply shows your tokens used and percentage left, and /agent status shows the same line. If you hit the session limit I stop and tell you when your usage frees up. Task and watcher runs pause while their creator is at the limit.`;
+  if (!usage.enabled) return "**Usage:** no per-person usage limit is configured right now.";
+  return `**Usage:** each person's usage is tracked over a rolling ${usage.windowText} window — every reply shows your remaining percentage, and /agent status shows the same line. If you hit the usage limit I stop and tell you when it frees up. Task and watcher runs pause while their creator is at the limit.`;
 }
 
 function helpText(botName: string, budgetLine: string): string {
@@ -339,17 +339,20 @@ async function handleAgent(runtime: Runtime, interaction: ChatInputCommandIntera
       }
     }
 
-    // Transparent per-person usage for the rolling session window (no cap number shown).
+    // Transparent per-person usage for the rolling window: percentages only, no tokens or cap.
     lines.push("");
     if (!runtime.usage.enabled) {
       lines.push("**Usage** — no per-person limit configured (unlimited).");
     } else {
-      lines.push(`**Usage** — rolling ${runtime.usage.windowText} session per person (prompt + completion tokens)`);
-      const meStatus = usageStatus(runtime.usage, interaction.user.id, nowMs);
-      lines.push(`You: ${meStatus}`);
+      lines.push(`**Usage** — rolling ${runtime.usage.windowText} window per person`);
+      lines.push(`You: ${usageStatus(runtime.usage, interaction.user.id, nowMs)}`);
       const top = runtime.usage.topUsers(nowMs, 6);
       if (top.length > 0) {
-        lines.push("Top this session: " + top.map((t) => `<@${t.userId}> ${formatTokens(t.tokens)}`).join(" · "));
+        const usedPct = (tokens: number) => Math.min(100, Math.round((tokens / runtime.usage.limit) * 100));
+        lines.push(
+          `Most usage ${windowPhrase(runtime.usage.windowMs)}: ` +
+            top.map((t) => `<@${t.userId}> ${usedPct(t.tokens)}% used`).join(" · "),
+        );
       }
     }
     await ephemeral(interaction, lines.join("\n"));

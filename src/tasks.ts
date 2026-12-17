@@ -53,7 +53,7 @@ export async function runScheduledTask(
         used: preBudget.used,
         limit: preBudget.limit,
       });
-      return { ran: false, status: "skipped — creator's token budget reached" };
+      return { ran: false, status: "skipped — creator's usage limit reached" };
     }
 
     const creator = await guild.members.fetch(task.createdBy).catch(() => null);
@@ -137,7 +137,7 @@ export async function runScheduledTask(
       });
     }
     const status = result.limited
-      ? "token budget reached — stopped mid-task"
+      ? "usage limit reached — stopped mid-task"
       : result.stopped
         ? "stopped by request"
         : skip

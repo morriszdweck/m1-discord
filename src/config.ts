@@ -120,8 +120,8 @@ export function loadConfig(options: LoadOptions = {}): AppConfig {
     confirmTtlSeconds: intOr(env.CONFIRM_TTL_SECONDS, 900, 30, 86_400),
     dmCooldownMinutes: intOr(env.DM_COOLDOWN_MINUTES, 60, 0, 10_080),
     dmHourlyLimit: intOr(env.DM_HOURLY_LIMIT, 5, 1, 100),
-    userTokenLimit: intOr(env.USER_TOKEN_LIMIT, 20_000_000, 0, 2_000_000_000),
-    userTokenWindowHours: intOr(env.USER_TOKEN_WINDOW_HOURS, 5, 1, 720),
+    userTokenLimit: intOr(env.USER_TOKEN_LIMIT, 8_000_000, 0, 2_000_000_000),
+    userTokenWindowHours: intOr(env.USER_TOKEN_WINDOW_HOURS, 1, 1, 720),
     mockLlm: mock,
     clientId: env.DISCORD_CLIENT_ID?.trim() || undefined,
   };

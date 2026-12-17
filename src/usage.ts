@@ -58,14 +58,22 @@ export function windowLabel(windowMs: number): string {
   return `${h}h ${m}m`;
 }
 
+/** Natural phrase for a rolling window: 1 h → "this hour", 24 h → "today", else "this 5h window". */
+export function windowPhrase(windowMs: number): string {
+  const totalMinutes = Math.round(windowMs / 60_000);
+  if (totalMinutes === 60) return "this hour";
+  if (totalMinutes === 24 * 60) return "today";
+  return `this ${windowLabel(windowMs)} window`;
+}
+
 /**
- * The message shown when a person has used up their session allowance. Deliberately reports only
- * transparent usage (tokens used, when it frees up) and never the configured cap.
+ * The message shown when a person has used up their allowance for the rolling window. Reports
+ * only the percentage left and when usage frees up — no token counts and no configured cap.
  */
 export function limitNotice(block: UsageBlock): string {
   return (
-    `⚠️ Session usage limit reached — you've used ${formatTokens(block.used)} tokens in this ${windowLabel(block.windowMs)} session. ` +
-    `Older usage rolls off continuously; try again in ~${formatReset(block.resetInMs)}.`
+    `⚠️ Usage limit reached — 0% usage left ${windowPhrase(block.windowMs)}. ` +
+    `Your usage frees up in ~${formatReset(block.resetInMs)}; try again then.`
   );
 }
 
@@ -242,25 +250,23 @@ export class UsageMeter {
 }
 
 /**
- * One-line transparent usage summary (tokens used this session + percentage left), used by
- * /agent status and /agent usage. Never mentions the configured cap.
+ * One-line usage summary for the rolling window, e.g. "98% usage left this hour" (plus when it
+ * frees up if capped). Percentage only — never token counts or the configured cap.
  */
 export function usageStatus(meter: UsageMeter, userId: string, now: number = Date.now()): string {
-  if (!meter.enabled) return "unlimited tokens (no usage limit configured)";
-  const used = meter.used(userId, now);
+  if (!meter.enabled) return "unlimited usage (no usage limit configured)";
   const left = meter.remainingPercent(userId, now);
   const block = meter.blockReason(userId, now);
-  const capped = block ? ` — at the session limit, frees up in ~${formatReset(block.resetInMs)}` : "";
-  return `${formatTokens(used)} tokens used this ${meter.windowText} session · ${left}% left${capped}`;
+  const capped = block ? ` — frees up in ~${formatReset(block.resetInMs)}` : "";
+  return `${left}% usage left ${windowPhrase(meter.windowMs)}${capped}`;
 }
 
 /**
- * Small grey footer appended to chat / /ask replies showing the speaker's transparent usage
- * for the rolling session (tokens used + percentage left). Never mentions the configured cap.
+ * Small grey footer appended to chat / /ask replies, e.g. "-# 98% usage left this hour".
+ * Percentage only — never token counts or the configured cap.
  */
 export function usageFooter(meter: UsageMeter, userId: string, now: number = Date.now()): string {
   if (!meter.enabled) return "";
-  const used = meter.used(userId, now);
   const pct = meter.remainingPercent(userId, now);
-  return `\n-# Usage this ${meter.windowText} session: ${formatTokens(used)} tokens used · ${pct}% left`;
+  return `\n-# ${pct}% usage left ${windowPhrase(meter.windowMs)}`;
 }

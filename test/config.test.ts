@@ -44,10 +44,10 @@ describe("loadConfig", () => {
     expect(cfg.userTokenWindowHours).toBe(8);
   });
 
-  test("usage budget defaults to 20M tokens per 5-hour session and clamps bad values", () => {
+  test("usage budget defaults to 8M tokens per 1-hour window and clamps bad values", () => {
     const defaults = loadConfig({ cwd: EMPTY_CWD, env: { DISCORD_TOKEN: "tok", OPENCODE_API_KEY: "key" } });
-    expect(defaults.userTokenLimit).toBe(20_000_000);
-    expect(defaults.userTokenWindowHours).toBe(5);
+    expect(defaults.userTokenLimit).toBe(8_000_000);
+    expect(defaults.userTokenWindowHours).toBe(1);
 
     const zero = loadConfig({
       cwd: EMPTY_CWD,

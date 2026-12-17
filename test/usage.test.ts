@@ -15,6 +15,7 @@ import {
   usageFooter,
   usageStatus,
   windowLabel,
+  windowPhrase,
 } from "../src/usage.js";
 import { triggerWatcher } from "../src/watchers.js";
 
@@ -34,14 +35,14 @@ afterEach(() => {
 const T0 = 1_800_000_000_000;
 const MIN = 60_000;
 const HOUR = 60 * MIN;
-const FIVE_H = 5 * HOUR;
-const LIMIT_20M = 20_000_000;
+const WINDOW = HOUR; // default rolling window: 1 hour
+const LIMIT_8M = 8_000_000; // default per-person allowance: 8M tokens per rolling hour
 
 function makeMeter(over: { limit?: number; windowMs?: number; file?: string } = {}) {
   const file = over.file ?? tmpFile();
   const meter = new UsageMeter(
     file,
-    { limit: over.limit ?? LIMIT_20M, windowMs: over.windowMs ?? FIVE_H },
+    { limit: over.limit ?? LIMIT_8M, windowMs: over.windowMs ?? WINDOW },
     quiet as never,
   );
   meter.init();
@@ -67,80 +68,88 @@ describe("usage formatting helpers", () => {
     expect(formatReset(5 * MIN)).toBe("5m");
     expect(formatReset(60 * MIN)).toBe("1h");
     expect(formatReset(80 * MIN)).toBe("1h 20m");
-    expect(windowLabel(FIVE_H)).toBe("5h");
+    expect(windowLabel(HOUR)).toBe("1h");
+    expect(windowLabel(5 * HOUR)).toBe("5h");
     expect(windowLabel(24 * HOUR)).toBe("24h");
     expect(windowLabel(90 * MIN)).toBe("1h 30m");
     expect(windowLabel(30 * MIN)).toBe("30m");
   });
+
+  test("windowPhrase says 'this hour' for a 1h window, 'today' for 24h", () => {
+    expect(windowPhrase(HOUR)).toBe("this hour");
+    expect(windowPhrase(24 * HOUR)).toBe("today");
+    expect(windowPhrase(5 * HOUR)).toBe("this 5h window");
+    expect(windowPhrase(90 * MIN)).toBe("this 1h 30m window");
+  });
 });
 
-describe("UsageMeter (20M tokens per rolling 5-hour session)", () => {
-  test("tracks usage per person and blocks at 20M with the right reset time", () => {
+describe("UsageMeter (8M tokens per rolling 1-hour window)", () => {
+  test("tracks usage per person and blocks at 8M with the right reset time", () => {
     const { meter } = makeMeter();
     expect(meter.enabled).toBe(true);
-    expect(meter.windowText).toBe("5h");
+    expect(meter.windowText).toBe("1h");
     expect(meter.used("u1", T0)).toBe(0);
     expect(meter.remainingPercent("u1", T0)).toBe(100);
     expect(meter.blockReason("u1", T0)).toBeNull();
 
-    meter.add("u1", 12_000_000, T0);
-    expect(meter.used("u1", T0 + 10 * MIN)).toBe(12_000_000);
-    expect(meter.remaining("u1", T0 + 10 * MIN)).toBe(8_000_000);
+    meter.add("u1", 4_800_000, T0);
+    expect(meter.used("u1", T0 + 10 * MIN)).toBe(4_800_000);
+    expect(meter.remaining("u1", T0 + 10 * MIN)).toBe(3_200_000);
     expect(meter.remainingPercent("u1", T0 + 10 * MIN)).toBe(40);
     expect(meter.blockReason("u1", T0 + 10 * MIN)).toBeNull();
 
-    meter.add("u1", 3_000_000, T0 + HOUR);
-    expect(meter.remainingPercent("u1", T0 + HOUR)).toBe(25);
+    meter.add("u1", 1_200_000, T0 + 10 * MIN);
+    expect(meter.remainingPercent("u1", T0 + 10 * MIN)).toBe(25);
 
-    // Third batch pushes usage to exactly 20M: blocked.
-    meter.add("u1", 5_000_000, T0 + 2 * HOUR);
-    expect(meter.used("u1", T0 + 2 * HOUR)).toBe(20_000_000);
-    expect(meter.remaining("u1", T0 + 2 * HOUR)).toBe(0);
-    expect(meter.remainingPercent("u1", T0 + 2 * HOUR)).toBe(0);
-    const block = meter.blockReason("u1", T0 + 2 * HOUR);
+    // Third batch pushes usage to exactly 8M: blocked.
+    meter.add("u1", 2_000_000, T0 + 20 * MIN);
+    expect(meter.used("u1", T0 + 20 * MIN)).toBe(8_000_000);
+    expect(meter.remaining("u1", T0 + 20 * MIN)).toBe(0);
+    expect(meter.remainingPercent("u1", T0 + 20 * MIN)).toBe(0);
+    const block = meter.blockReason("u1", T0 + 20 * MIN);
     expect(block).toEqual({
       kind: "user",
-      used: 20_000_000,
-      limit: 20_000_000,
-      windowMs: FIVE_H,
-      resetInMs: 3 * HOUR, // the 12M batch from T0 rolls off at T0 + 5h
+      used: 8_000_000,
+      limit: 8_000_000,
+      windowMs: WINDOW,
+      resetInMs: 40 * MIN, // the 4.8M batch from T0 rolls off at T0 + 1h
     });
 
     // Someone else is unaffected.
-    expect(meter.used("u2", T0 + 2 * HOUR)).toBe(0);
-    expect(meter.blockReason("u2", T0 + 2 * HOUR)).toBeNull();
+    expect(meter.used("u2", T0 + 20 * MIN)).toBe(0);
+    expect(meter.blockReason("u2", T0 + 20 * MIN)).toBeNull();
 
     // One millisecond before the oldest batch expires, still blocked …
-    expect(meter.blockReason("u1", T0 + 5 * HOUR - 1)?.resetInMs).toBe(1);
-    // … and once it ages out, usage drops to 8M and the person can go again.
-    expect(meter.used("u1", T0 + 5 * HOUR)).toBe(8_000_000);
-    expect(meter.blockReason("u1", T0 + 5 * HOUR)).toBeNull();
-    expect(meter.remainingPercent("u1", T0 + 5 * HOUR)).toBe(60);
+    expect(meter.blockReason("u1", T0 + HOUR - 1)?.resetInMs).toBe(1);
+    // … and once it ages out, usage drops to 3.2M and the person can go again.
+    expect(meter.used("u1", T0 + HOUR)).toBe(3_200_000);
+    expect(meter.blockReason("u1", T0 + HOUR)).toBeNull();
+    expect(meter.remainingPercent("u1", T0 + HOUR)).toBe(60);
   });
 
   test("reset waits until enough of the oldest usage has rolled off to get back under the limit", () => {
     const { meter } = makeMeter({ limit: 100 });
     meter.add("u1", 60, T0);
-    meter.add("u1", 60, T0 + 2 * HOUR);
-    // 120 used. The oldest 60 expires at T0+5h, leaving 60 < 100.
-    expect(meter.blockReason("u1", T0 + 2 * HOUR)?.resetInMs).toBe(3 * HOUR);
-    expect(meter.blockReason("u1", T0 + 5 * HOUR)).toBeNull();
+    meter.add("u1", 60, T0 + 20 * MIN);
+    // 120 used. The oldest 60 expires at T0+1h, leaving 60 < 100.
+    expect(meter.blockReason("u1", T0 + 20 * MIN)?.resetInMs).toBe(40 * MIN);
+    expect(meter.blockReason("u1", T0 + HOUR)).toBeNull();
 
-    // 60 (from T0+2h) + 100 (at T0+5h) = 160. Expiring the 60 leaves exactly 100, which is
-    // still at the limit, so the person must wait for the 100 to expire at T0+10h.
-    meter.add("u1", 100, T0 + 5 * HOUR);
-    expect(meter.blockReason("u1", T0 + 5 * HOUR)?.resetInMs).toBe(5 * HOUR);
-    expect(meter.blockReason("u1", T0 + 7 * HOUR)?.resetInMs).toBe(3 * HOUR);
-    expect(meter.blockReason("u1", T0 + 10 * HOUR)).toBeNull();
-    expect(meter.used("u1", T0 + 10 * HOUR)).toBe(0);
+    // 60 (from T0+20m) + 100 (at T0+1h) = 160. Expiring the 60 leaves exactly 100, which is
+    // still at the limit, so the person must wait for the 100 to expire at T0+2h.
+    meter.add("u1", 100, T0 + HOUR);
+    expect(meter.blockReason("u1", T0 + HOUR)?.resetInMs).toBe(HOUR);
+    expect(meter.blockReason("u1", T0 + HOUR + 20 * MIN)?.resetInMs).toBe(40 * MIN);
+    expect(meter.blockReason("u1", T0 + 2 * HOUR)).toBeNull();
+    expect(meter.used("u1", T0 + 2 * HOUR)).toBe(0);
   });
 
   test("a single call bigger than the limit blocks until it rolls off", () => {
     const { meter } = makeMeter({ limit: 100 });
     meter.add("u1", 150, T0);
-    const block = meter.blockReason("u1", T0 + 4 * HOUR + 59 * MIN);
+    const block = meter.blockReason("u1", T0 + 59 * MIN);
     expect(block?.resetInMs).toBe(MIN);
-    expect(meter.blockReason("u1", T0 + 5 * HOUR)).toBeNull();
+    expect(meter.blockReason("u1", T0 + HOUR)).toBeNull();
   });
 
   test("limit 0 disables the budget entirely", () => {
@@ -156,41 +165,41 @@ describe("UsageMeter (20M tokens per rolling 5-hour session)", () => {
   });
 
   test("topUsers ranks usage inside the current window only", () => {
-    const { meter } = makeMeter({ limit: 50_000_000 });
-    meter.add("u1", 10_000_000, T0);
-    meter.add("u2", 30_000_000, T0);
-    meter.add("u3", 20_000_000, T0);
+    const { meter } = makeMeter({ limit: 16_000_000 });
+    meter.add("u1", 1_000_000, T0);
+    meter.add("u2", 3_000_000, T0);
+    meter.add("u3", 2_000_000, T0);
     expect(meter.topUsers(T0)).toEqual([
-      { userId: "u2", tokens: 30_000_000 },
-      { userId: "u3", tokens: 20_000_000 },
-      { userId: "u1", tokens: 10_000_000 },
+      { userId: "u2", tokens: 3_000_000 },
+      { userId: "u3", tokens: 2_000_000 },
+      { userId: "u1", tokens: 1_000_000 },
     ]);
     expect(meter.topUsers(T0, 2)).toHaveLength(2);
 
-    meter.add("u2", 5_000_000, T0 + 3 * HOUR);
-    expect(meter.topUsers(T0 + 3 * HOUR)[0]).toEqual({ userId: "u2", tokens: 35_000_000 });
+    meter.add("u2", 500_000, T0 + 30 * MIN);
+    expect(meter.topUsers(T0 + 30 * MIN)[0]).toEqual({ userId: "u2", tokens: 3_500_000 });
 
-    // Six hours after the first batch, only the T0+3h event is still inside the 5h window.
-    expect(meter.topUsers(T0 + 6 * HOUR)).toEqual([{ userId: "u2", tokens: 5_000_000 }]);
+    // Eighty minutes after the first batch, only the T0+30m event is still inside the 1h window.
+    expect(meter.topUsers(T0 + 80 * MIN)).toEqual([{ userId: "u2", tokens: 500_000 }]);
   });
 
   test("persists to disk on flush and enforces the budget after a restart", () => {
     const file = tmpFile();
     const now = Date.now();
-    const first = new UsageMeter(file, { limit: LIMIT_20M, windowMs: FIVE_H }, quiet as never);
+    const first = new UsageMeter(file, { limit: LIMIT_8M, windowMs: WINDOW }, quiet as never);
     first.init();
-    first.add("u1", 15_000_000, now - 1_000);
+    first.add("u1", 6_000_000, now - 1_000);
     first.flush(now);
     const saved = JSON.parse(readFileSync(file, "utf8")) as { events: Array<{ at: number; userId: string; tokens: number }> };
     expect(saved.events).toHaveLength(1);
     expect(saved.events[0]?.userId).toBe("u1");
-    expect(saved.events[0]?.tokens).toBe(15_000_000);
+    expect(saved.events[0]?.tokens).toBe(6_000_000);
 
-    const restarted = new UsageMeter(file, { limit: LIMIT_20M, windowMs: FIVE_H }, quiet as never);
+    const restarted = new UsageMeter(file, { limit: LIMIT_8M, windowMs: WINDOW }, quiet as never);
     restarted.init();
-    expect(restarted.used("u1")).toBe(15_000_000);
-    restarted.add("u1", 5_000_000);
-    expect(restarted.blockReason("u1")?.used).toBe(20_000_000);
+    expect(restarted.used("u1")).toBe(6_000_000);
+    restarted.add("u1", 2_000_000);
+    expect(restarted.blockReason("u1")?.used).toBe(8_000_000);
   });
 
   test("drops stale entries on init and survives a corrupt file", () => {
@@ -200,8 +209,8 @@ describe("UsageMeter (20M tokens per rolling 5-hour session)", () => {
       file,
       JSON.stringify({
         events: [
-          { at: now - 6 * HOUR, userId: "u1", tokens: 99_000_000 }, // older than the 5h window
-          { at: now - 5 * HOUR, userId: "u1", tokens: 50_000_000 }, // exactly at the boundary: expired
+          { at: now - 2 * HOUR, userId: "u1", tokens: 99_000_000 }, // older than the 1h window
+          { at: now - HOUR, userId: "u1", tokens: 50_000_000 }, // exactly at the boundary: expired
           { at: now - 10 * MIN, userId: "u1", tokens: 3_000_000 },
           { at: "garbage", userId: "u1", tokens: 1 },
           { at: now - 5 * MIN, userId: "u2", tokens: -5 },
@@ -221,47 +230,44 @@ describe("UsageMeter (20M tokens per rolling 5-hour session)", () => {
   });
 });
 
-describe("usage notices (transparent usage, no cap number shown)", () => {
-  test("limitNotice reports tokens used, the window and when usage frees up — never the cap", () => {
+describe("usage notices (percentage only — no token counts, no cap number)", () => {
+  test("limitNotice reports 0% left this hour and when usage frees up", () => {
     const notice = limitNotice({
       kind: "user",
-      used: 20_000_000,
-      limit: 20_000_000,
-      windowMs: FIVE_H,
+      used: 8_000_000,
+      limit: 8_000_000,
+      windowMs: WINDOW,
       resetInMs: 80 * MIN,
     });
-    expect(notice).toContain("Session usage limit reached");
-    expect(notice).toContain("20M tokens");
-    expect(notice).toContain("5h session");
+    expect(notice).toContain("Usage limit reached");
+    expect(notice).toContain("0% usage left this hour");
     expect(notice).toContain("1h 20m");
-    expect(notice).not.toContain("budget");
-    expect(notice).not.toContain("of your");
-    expect(notice).not.toContain("-token");
+    expect(notice.toLowerCase()).not.toContain("token");
+    expect(notice.toLowerCase()).not.toContain("budget");
+    expect(notice).not.toContain("8M");
   });
 
-  test("usageFooter and usageStatus show tokens used and percent left without naming the cap", () => {
+  test("usageFooter and usageStatus say '98% usage left this hour' with no token talk", () => {
     const { meter } = makeMeter();
-    meter.add("u1", 5_000_000, T0);
+    meter.add("u1", 160_000, T0);
     const footer = usageFooter(meter, "u1", T0);
-    expect(footer).toBe("\n-# Usage this 5h session: 5M tokens used · 75% left");
-    expect(footer).not.toContain("20M");
-    expect(footer).not.toContain("of 20M");
-    expect(footer.toLowerCase()).not.toContain("budget");
+    expect(footer).toBe("\n-# 98% usage left this hour");
+    expect(footer.toLowerCase()).not.toContain("token");
+    expect(footer).not.toContain("8M");
     const status = usageStatus(meter, "u1", T0);
-    expect(status).toBe("5M tokens used this 5h session · 75% left");
-    expect(status).not.toContain("20M");
+    expect(status).toBe("98% usage left this hour");
+    expect(status.toLowerCase()).not.toContain("token");
 
-    // Same usage under a much larger configured cap: the text still only reports usage, not the cap.
+    // A different configured cap doesn't leak into Discord-facing text.
     const { meter: generous } = makeMeter({ limit: 80_000_000 });
-    generous.add("u1", 5_000_000, T0);
-    expect(usageStatus(generous, "u1", T0)).toBe("5M tokens used this 5h session · 94% left");
-    expect(usageFooter(generous, "u1", T0)).toBe("\n-# Usage this 5h session: 5M tokens used · 94% left");
-    expect(usageStatus(generous, "u1", T0)).not.toContain("80M");
+    generous.add("u1", 160_000, T0);
+    expect(usageFooter(generous, "u1", T0)).toMatch(/^\n-# \d+% usage left this hour$/);
     expect(usageFooter(generous, "u1", T0)).not.toContain("80M");
+    expect(usageStatus(generous, "u1", T0)).not.toContain("token");
 
-    meter.add("u1", 15_000_000, T0 + 10 * MIN);
-    const capped = usageStatus(meter, "u1", T0 + 10 * MIN);
-    expect(capped).toBe("20M tokens used this 5h session · 0% left — at the session limit, frees up in ~4h 50m");
+    // Hitting the limit shows 0% left and when it frees up.
+    meter.add("u1", 7_840_000, T0 + 10 * MIN);
+    expect(usageStatus(meter, "u1", T0 + 10 * MIN)).toBe("0% usage left this hour — frees up in ~50m");
   });
 });
 
@@ -341,7 +347,7 @@ describe("automatic runs respect the creator's budget", () => {
 
   test("a scheduled task is skipped without spending when its creator is over budget", async () => {
     const { meter } = makeMeter();
-    meter.add("owner-1", 20_000_000, Date.now());
+    meter.add("owner-1", 8_000_000, Date.now());
     const logs: string[] = [];
     const logger = { ...quiet, info(msg: string) { logs.push(msg); } };
     const runtime = {
@@ -364,13 +370,13 @@ describe("automatic runs respect the creator's budget", () => {
       enabled: true,
     };
     const res = await runScheduledTask(runtime, guild as never, task);
-    expect(res).toEqual({ ran: false, status: "skipped — creator's token budget reached" });
+    expect(res).toEqual({ ran: false, status: "skipped — creator's usage limit reached" });
     expect(logs).toContain("scheduled task skipped: token budget reached");
   });
 
   test("a watcher run is skipped quietly when its creator is over budget", async () => {
     const { meter } = makeMeter();
-    meter.add("owner-1", 20_000_000, Date.now());
+    meter.add("owner-1", 8_000_000, Date.now());
     const logs: string[] = [];
     const logger = { ...quiet, info(msg: string) { logs.push(msg); } };
     const runtime = { usage: meter, logger } as never;

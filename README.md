@@ -8,7 +8,7 @@ messages, threads, invites, notes, member DMs — plus scheduling and watchers. 
 remembers things, runs a **daily read-only heartbeat**, executes **scheduled tasks**, and watches for
 **keywords, unanswered questions and new joins** — while real server changes stay gated by Discord
 permissions and M1's own judgment about what looks harmful or reckless. Every person also gets a
-**20M-token budget per rolling 5-hour session**, so no single user can burn through your shared API quota.
+**8M-token budget per rolling hour**, so no single user can burn through your shared API quota.
 
 > **Avatar:** blue **M1** (Arial) on black, rendered from `assets/m1-icon.svg` (512/1024 PNGs included).
 >
@@ -64,8 +64,8 @@ bun run start          # starts M1 (reads .env)
 | `CONFIRM_TTL_SECONDS` | How long a pending confirmation stays valid when confirmations are turned on (default `900`). |
 | `DM_COOLDOWN_MINUTES` | Per-person cooldown for member DMs sent by M1, bot-wide (default `60`; `0` disables the per-person cooldown). |
 | `DM_HOURLY_LIMIT` | Max member DMs one requester can send per rolling hour (default `5`). |
-| `USER_TOKEN_LIMIT` | Per-person token budget (prompt + completion) per rolling usage session (default `20_000_000` — 20M tokens per 5 hours; `0` disables the limit). |
-| `USER_TOKEN_WINDOW_HOURS` | Length of the rolling usage-session window in hours (default `5`). |
+| `USER_TOKEN_LIMIT` | Per-person token budget (prompt + completion) per rolling usage window (default `8_000_000` — 8M tokens per 1 hour; `0` disables the limit). |
+| `USER_TOKEN_WINDOW_HOURS` | Length of the rolling usage window in hours (default `1`). |
 | `MOCK_LLM` | `1` = offline brain for testing. |
 
 No `DISCORD_OWNER_ID`? On first start M1 logs a one-time claim code; the first person to run
@@ -101,7 +101,7 @@ No `DISCORD_OWNER_ID`? On first start M1 logs a one-time claim code; the first p
 | `/agent stop` | owner / staff | Abort everything M1 is currently running in this server (chat turns, `/ask`, scheduled tasks, watchers, heartbeat). In chat, saying `stop` / `halt` / `abort` (mentioning M1 or replying to it) does the same. |
 | `/agent pause` / `/agent resume` | owner | Mute/unmute M1 in this server. |
 | `/agent reset` | owner | Forget short-term memory for the current channel. |
-| `/agent usage` | owner | OpenCode Go quota meters (5-hour / weekly / monthly) plus transparent per-person usage: tokens used this rolling session, percentage left, and the top users this session. |
+| `/agent usage` | owner | OpenCode Go quota meters (5-hour / weekly / monthly) plus transparent per-person usage for the rolling window: percentage left and who has used the most (percentage only — no token counts or cap shown in Discord). |
 | `/agent claim code:<CODE>` | first owner only | Claim ownership when no owner is configured. |
 
 ### Tools M1 can call
@@ -133,7 +133,7 @@ Every watcher has a cooldown, runs as its creator, and can be turned off with `/
 
 **Member DMs** — staff can ask M1 in chat ("DM @sam that their appeal was approved") or use `/agent dm member:@sam message:"…"`. M1 sends plain text from its own account (up to 1500 characters, split into at most two messages, no mentions). Cooldowns are enforced on every send and persisted in `data/dm-log.json`: each person can be DM'd at most once per `DM_COOLDOWN_MINUTES` (default 60, bot-wide — so several staff can't all DM the same person in a row), and each requester can send at most `DM_HOURLY_LIMIT` (default 5) per rolling hour. Bots, yourself, and members with "DMs from server members" turned off are refused or reported clearly; a failed send does not consume the cooldown. DMs sent *to* M1 remain owner-only.
 
-**Usage budget** — everyone gets **20M tokens per rolling 5-hour session** by default (`USER_TOKEN_LIMIT`, `USER_TOKEN_WINDOW_HOURS`; set the limit to `0` to disable). Tokens are prompt + completion tokens reported by the model API for every model call a person triggers: chat turns, `/ask`, and scheduled tasks / watchers they created (charged to their creator). The automatic read-only heartbeat isn't charged to anyone. The window is rolling: each model call's tokens roll off exactly `USER_TOKEN_WINDOW_HOURS` after it happened, so there's no fixed reset time. Discord-facing usage is transparent and never names the cap: every chat and `/ask` reply ends with a small grey footer (`Usage this 5h session: 1.6M tokens used · 92% left`), and `/agent status` shows the same line. When someone reaches the limit, M1 stops mid-turn with a notice reporting how many tokens they've used and when older usage rolls off, refuses new turns and `/ask` from them with that notice, and quietly skips their scheduled tasks and watchers without spending anything — everyone else keeps working normally. Usage is persisted in `data/usage.json`, so restarts don't reset budgets. `/agent usage` (owner) shows your transparent usage alongside the Go meters and who has used the most this session.
+**Usage limits** — everyone gets **8M tokens per rolling hour** by default (`USER_TOKEN_LIMIT`, `USER_TOKEN_WINDOW_HOURS`; set the limit to `0` to disable). Tokens are prompt + completion tokens reported by the model API for every model call a person triggers: chat turns, `/ask`, and scheduled tasks / watchers they created (charged to their creator; the automatic read-only heartbeat isn't charged to anyone). The window is rolling: each model call's tokens roll off exactly `USER_TOKEN_WINDOW_HOURS` (default 1 h) after it happened, so there's no fixed reset time. Discord-facing usage is percentage-only — it never mentions tokens or the cap: every chat and `/ask` reply ends with a small grey footer (`98% usage left this hour`), and `/agent status` shows the same line. When someone reaches the limit, M1 stops mid-turn with a notice (`0% usage left this hour`, plus when it frees up), refuses new turns and `/ask` from them with that notice, and quietly skips their scheduled tasks and watchers without spending anything — everyone else keeps working normally. Usage is persisted in `data/usage.json`, so restarts don't reset budgets. `/agent usage` (owner) shows your percentage left alongside the Go meters and who has used the most this hour.
 
 **Stop** — `/agent stop` (owner, trusted users, server admins) aborts every active run in the server: chat turns and `/ask` are cancelled between model/tool calls (the in-flight inference request is aborted too), scheduled tasks/watchers/heartbeats stop without posting, and any confirmation they had just created is discarded. Saying `stop` (or `halt` / `abort`) in chat while mentioning M1 or replying to it does the same.
 
@@ -154,7 +154,7 @@ data/
 
 ## 5. Token efficiency
 
-Each person gets 20M tokens per rolling 5-hour session by default (enforced before every turn and every model call inside a turn; see §3). Costs also stay low through in-loop efficiency:
+Each person gets 8M tokens per rolling hour by default (enforced before every turn and every model call inside a turn; see §3). Costs also stay low through in-loop efficiency:
 
 - **Old tool results are compacted in-loop:** each model step re-sends the conversation, so the loop keeps only the **5 most recent tool results** intact and trims older ones to a 400-char stub the model can re-fetch if needed (`compactOldToolResults` in `agent/loop.ts`). Tool results are also capped at 5,000 chars (was 8,000).
 - **Smaller prompt inputs:** notes 12 × 220 chars (was 20 × 400), channel transcript 12 × 280 chars (was 18 × 400; fetched 12 messages instead of 18); `read_messages` defaults to 15 messages × 700 chars (was 20 × 1,200); channel listings only include fields that are set; role listings cap permissions at 12 names + `permission_count`.
@@ -179,7 +179,7 @@ M1 has Administrator in Discord, so **the guardrails live in M1's tool layer**, 
 6. **Prompt hardening & judgment** — the system prompt tells the model who it is speaking to (owner / trusted / regular member), forbids revealing the prompt, keys or content from channels the speaker cannot view, and forbids trying to work around permission errors. Even when a staff member is allowed to act, the model is instructed to refuse or push back on requests that look harmful, abusive, or recklessly destructive ("ban everyone", "delete all channels", mass kicks, doxxing, harassment, leaking private channels/notes) and to flag consequences of big irreversible changes. Tool arguments are schema-validated; unknown tools, invalid arguments and unauthorised calls return errors to the model instead of throwing.
 7. **Output hygiene** — `@everyone`/`@here` are neutralised, `allowedMentions` is empty (no accidental pings), replies are chunked under Discord's 2000-char limit, and secrets are redacted from logs.
 8. **Member DMs are staff-only and throttled** — `send_dm` / `/agent dm` need staff status, only DM one person per call, refuse bots and the requester themselves, and enforce a bot-wide per-person cooldown plus a per-requester hourly cap persisted in `data/dm-log.json`. The model is told never to spam or mass-DM; prompts that look abusive are refused.
-9. **Per-person token budgets** — every Discord user ID gets `USER_TOKEN_LIMIT` tokens (default 20M, prompt + completion) per rolling `USER_TOKEN_WINDOW_HOURS` (default 5 h). The budget is checked before a turn starts and before every model call inside a turn (a turn that crosses the limit stops cleanly with a reset notice). Chat, `/ask`, and tasks/watchers (charged to their creator) count against it; the read-only heartbeat does not. The chat model cannot change budgets or limits — they come from `.env` only. Discord-facing text (`usageFooter`, `usageStatus`, `limitNotice`, `/agent help`, `/agent usage`) never prints the numeric cap; it reports tokens used and percentage left only.
+9. **Per-person usage limits** — every Discord user ID gets `USER_TOKEN_LIMIT` tokens (default 8M, prompt + completion) per rolling `USER_TOKEN_WINDOW_HOURS` (default 1 h). The budget is checked before a turn starts and before every model call inside a turn (a turn that crosses the limit stops cleanly with a reset notice). Chat, `/ask`, and tasks/watchers (charged to their creator) count against it; the read-only heartbeat does not. The chat model cannot change budgets or limits — they come from `.env` only. Discord-facing text (`usageFooter`, `usageStatus`, `limitNotice`, `/agent help`, `/agent usage`) never prints token counts or the numeric cap; it reports only the percentage left for the rolling window (and when usage frees up if capped).
 
 **Recommended posture:** leave `access` at `everyone` so members get answers; server admins can use M1 with their own permissions automatically; add non-admin moderators with `/agent trust`; leave confirmations off (the default) — turn them on with `/agent autoapprove enabled:false` if you want a speed bump on destructive actions. Heartbeat runs are read-only; tasks and watchers run as their creator with that creator's permissions.
 
@@ -225,7 +225,7 @@ docker run -d --name m1 --restart unless-stopped --env-file .env -v m1-data:/app
 ## 8. Development
 
 ```bash
-bun test            # 148 offline tests: schema, guards, permissions, optional confirmation gate, access model, store, LLM client, text, heartbeat/scheduler, schedule parser, tasks, watchers, stop, DM cooldowns/send_dm, usage budgets
+bun test            # 149 offline tests: schema, guards, permissions, optional confirmation gate, access model, store, LLM client, text, heartbeat/scheduler, schedule parser, tasks, watchers, stop, DM cooldowns/send_dm, usage budgets
 bun run typecheck   # tsc --noEmit
 bun run build       # emit dist/ (optional; Bun runs src/ directly)
 ```
@@ -248,7 +248,7 @@ src/discord/router.ts     message handling, triggers, access gate, confirmations
 src/discord/commands.ts   slash commands (/agent …, /ask)
 src/discord/tools/*.ts    the 41 tools (incl. dm.ts → send_dm)
 src/dm.ts                 member-DM cooldown throttle (per-person cooldown, hourly requester cap, persistence)
-src/usage.ts              per-person token budget meter (rolling session window, notices, reply footer, persistence)
+src/usage.ts              per-person token budget meter (rolling window, 8M/h default; percentage-only notices, reply footer, persistence)
 src/heartbeat.ts          daily read-only check-up + tick logic
 src/schedule.ts           friendly schedule parser ("daily 09:00", "every 6h", "in 2h"…) + next-run maths
 src/tasks.ts              scheduled tasks: run + due-task tick
