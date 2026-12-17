@@ -32,11 +32,6 @@ const CONFIRM_PHRASE_MAX_TOKENS = 800;
 /** How many times a length-capped reply is nudged to continue before the turn gives up gracefully. */
 const MAX_LENGTH_NUDGES = 3;
 
-/** Live progress events emitted while a turn runs (used for the "*working…*" status message). */
-export type TurnProgressEvent =
-  | { kind: "thinking"; step: number }
-  | { kind: "tool"; step: number; tool: string; args: Record<string, unknown> };
-
 export interface RunTurnOptions {
   llm: Llm;
   ctx: ToolContext;
@@ -52,8 +47,6 @@ export interface RunTurnOptions {
   onUsage?: (tokens: { prompt: number; completion: number }) => void;
   /** Checked before every model call; a non-null string stops the turn with that message. */
   limitReason?: () => string | null;
-  /** Called before each model call and each tool call so a UI can show what M1 is doing. */
-  onProgress?: (event: TurnProgressEvent) => void;
 }
 
 interface ToolOutcome {
@@ -217,14 +210,6 @@ export async function runTurn(options: RunTurnOptions): Promise<TurnResult> {
   const meter = (u: { promptTokens?: number; completionTokens?: number } | undefined): void => {
     options.onUsage?.({ prompt: u?.promptTokens ?? 0, completion: u?.completionTokens ?? 0 });
   };
-  const emit = (event: TurnProgressEvent): void => {
-    try {
-      options.onProgress?.(event);
-    } catch {
-      /* progress UI must never break a turn */
-    }
-  };
-
   // No step cap: a turn keeps going until the model gives a final answer, it is stopped, the
   // person's usage limit is reached, or the output-length guard trips.
   let lengthNudges = 0;
@@ -234,7 +219,6 @@ export async function runTurn(options: RunTurnOptions): Promise<TurnResult> {
     if (overBudget) return overBudget;
     compactOldToolResults(messages);
     steps = step;
-    emit({ kind: "thinking", step });
     let response;
     try {
       response = await llm.chat({ messages, tools: specs, sessionId, maxTokens: TURN_MAX_TOKENS, signal });
@@ -323,9 +307,6 @@ export async function runTurn(options: RunTurnOptions): Promise<TurnResult> {
       } catch {
         parsed = {};
       }
-      const argObject: Record<string, unknown> =
-        parsed && typeof parsed === "object" && !Array.isArray(parsed) ? (parsed as Record<string, unknown>) : {};
-      emit({ kind: "tool", step, tool: call.function.name, args: argObject });
       logger.debug("tool call", { tool: call.function.name, guildId: ctx.guildId });
       const outcome = await runTool(ctx, call.function.name, parsed, { readOnly: options.readOnly });
       if (signal?.aborted) return stoppedResult();
@@ -342,7 +323,6 @@ export async function runTurn(options: RunTurnOptions): Promise<TurnResult> {
       if (signal?.aborted) return stoppedResult();
       const phrasingBudget = limitCheck();
       if (phrasingBudget) return phrasingBudget;
-      emit({ kind: "thinking", step: step + 1 });
       // One last, tool-free pass so the reply is in M1's voice, then hand off to the confirmation UI.
       try {
         const phrasing = await llm.chat({ messages, sessionId, maxTokens: CONFIRM_PHRASE_MAX_TOKENS, signal });

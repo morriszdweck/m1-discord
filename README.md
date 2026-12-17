@@ -73,8 +73,7 @@ No `DISCORD_OWNER_ID`? On first start M1 logs a one-time claim code; the first p
 ## 3. Talking to M1
 
 - **Mention** it, **reply** to one of its messages, or **DM** it (owner only). Mentioning a role with the bot's name, or any role the bot itself holds, also counts as addressing it.
-- `/ask prompt:<…>` runs a task and replies in place, showing live progress the same way.
-- **Live status:** while M1 works on a message it replies with `*working…*` and edits that message as it goes — e.g. `*working…* — reading messages in #general`, `*working…* — editing channel #rules`, `*working…* — thinking…` (edits are throttled and always show the latest activity). When the answer is ready it deletes the status message and replies to your message with the result. The status message *is* the typing indicator — M1 never sends separate `typing…` pings while it works. `/ask` shows the same progress inside its deferred reply.
+- `/ask prompt:<…>` runs a task and replies in place.
 - **No per-turn action limit:** a turn keeps calling tools until the job is done — it is bounded only by `/agent stop` and your usage limit, never by a step counter.
 - `@M1 create a #announcements channel under Staff with slowmode 30`
 - `@M1 give @sam the Helper role and tell them welcome`
@@ -228,7 +227,7 @@ docker run -d --name m1 --restart unless-stopped --env-file .env -v m1-data:/app
 ## 8. Development
 
 ```bash
-bun test            # 182 offline tests: schema, guards, permissions, optional confirmation gate, access model, store, LLM client, text, heartbeat/scheduler, schedule parser, tasks, watchers (incl. channel/role snapshots, diffs, check-up runs), stop, DM cooldowns/send_dm, usage budgets, live status message
+bun test            # 167 offline tests: schema, guards, permissions, optional confirmation gate, access model, store, LLM client, text, heartbeat/scheduler, schedule parser, tasks, watchers (incl. channel/role snapshots, diffs, check-up runs), stop, DM cooldowns/send_dm, usage budgets
 bun run typecheck   # tsc --noEmit
 bun run build       # emit dist/ (optional; Bun runs src/ directly)
 ```
@@ -252,7 +251,6 @@ src/discord/commands.ts   slash commands (/agent …, /ask)
 src/discord/tools/*.ts    the 41 tools (incl. dm.ts → send_dm)
 src/dm.ts                 member-DM cooldown throttle (per-person cooldown, hourly requester cap, persistence)
 src/usage.ts              per-person token budget meter (rolling window, 8M/h default; percentage-only notices, reply footer, persistence)
-src/status.ts             live "*working…*" status message: tool → phrase mapping, throttled coalesced edits, delete on finish
 src/heartbeat.ts          daily read-only check-up + tick logic
 src/schedule.ts           friendly schedule parser ("daily 09:00", "every 6h", "in 2h"…) + next-run maths
 src/tasks.ts              scheduled tasks: run + due-task tick

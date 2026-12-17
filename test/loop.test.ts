@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { compactOldToolResults, runTurn, type TurnProgressEvent } from "../src/agent/loop.js";
+import { compactOldToolResults, runTurn } from "../src/agent/loop.js";
 import type { Llm, LlmRequest, LlmResponse } from "../src/agent/types.js";
 import { createLogger } from "../src/logger.js";
 import type { ToolContext } from "../src/discord/tools/types.js";
@@ -11,9 +11,9 @@ function reply(partial: Partial<LlmResponse>): LlmResponse {
   return { content: "", toolCalls: [], model: "fake", finishReason: "stop", ...partial };
 }
 
-function toolCallReply(name = "does_not_exist", args = "{}"): LlmResponse {
+function toolCallReply(): LlmResponse {
   return reply({
-    toolCalls: [{ id: "call-1", type: "function", function: { name, arguments: args } }],
+    toolCalls: [{ id: "call-1", type: "function", function: { name: "does_not_exist", arguments: "{}" } }],
     finishReason: "tool_calls",
   });
 }
@@ -94,42 +94,6 @@ describe("runTurn", () => {
     expect(requests).toHaveLength(4);
   });
 
-  test("reports thinking + tool progress events for the live status message", async () => {
-    const events: TurnProgressEvent[] = [];
-    const { llm } = scriptedLlm([
-      toolCallReply("does_not_exist", JSON.stringify({ channel: "#general" })),
-      reply({ content: "Done." }),
-    ]);
-    const result = await runTurn({ llm, ctx, system: "s", user: "u", logger: quiet, onProgress: (e) => events.push(e) });
-    expect(result.text).toBe("Done.");
-    expect(events).toEqual([
-      { kind: "thinking", step: 1 },
-      { kind: "tool", step: 1, tool: "does_not_exist", args: { channel: "#general" } },
-      { kind: "thinking", step: 2 },
-    ]);
-  });
-
-  test("a crashing progress callback never breaks the turn", async () => {
-    const { llm } = scriptedLlm([reply({ content: "All good." })]);
-    const result = await runTurn({
-      llm,
-      ctx,
-      system: "s",
-      user: "u",
-      logger: quiet,
-      onProgress: () => {
-        throw new Error("ui boom");
-      },
-    });
-    expect(result.text).toBe("All good.");
-  });
-
-  test("malformed tool arguments are reported as an empty args object", async () => {
-    const events: TurnProgressEvent[] = [];
-    const { llm } = scriptedLlm([toolCallReply("does_not_exist", "{not json"), reply({ content: "ok" })]);
-    await runTurn({ llm, ctx, system: "s", user: "u", logger: quiet, onProgress: (e) => events.push(e) });
-    expect(events[1]).toEqual({ kind: "tool", step: 1, tool: "does_not_exist", args: {} });
-  });
 });
 
 describe("tool-result compaction (token efficiency)", () => {
