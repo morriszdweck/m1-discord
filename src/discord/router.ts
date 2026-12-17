@@ -152,7 +152,7 @@ function formatToolResult(result: Record<string, unknown>): string {
   return `Couldn't do it: ${String(result.error ?? "unknown error")}`;
 }
 
-type Sendable = { send(options: unknown): Promise<unknown>; sendTyping?(): Promise<void> };
+type Sendable = { send(options: unknown): Promise<unknown> };
 
 export async function replyToChannel(runtime: Runtime, channel: Channel, text: string): Promise<void> {
   if (!channel.isTextBased()) return;
@@ -402,18 +402,7 @@ async function handleMessage(runtime: Runtime, message: Message): Promise<void> 
   const prompt = stripMentions(message.content, runtime.client.user.id, addressedRoleIds(runtime, message));
 
   await runtime.queue.run(`channel:${inv.channelId}`, async () => {
-    // Use the channel captured at invocation time: message.channel turns null if the channel is deleted mid-turn.
-    const typingChannel = inv.channel as unknown as Sendable | null;
-    const pingTyping = () => {
-      try {
-        void typingChannel?.sendTyping?.().catch(() => undefined);
-      } catch {
-        /* the channel object is gone */
-      }
-    };
-    const typingTimer = setInterval(pingTyping, 8_000);
-    pingTyping();
-
+    // No sendTyping() pings here: the live "*working…*" status message is the typing indicator.
     try {
       // Per-person token budget: refuse before spending anything.
       const budgetBlock = runtime.usage.blockReason(inv.authorId);
@@ -501,8 +490,6 @@ async function handleMessage(runtime: Runtime, message: Message): Promise<void> 
         ? "my inference key was rejected — the owner needs to check the OpenCode Go key."
         : shorten(raw, 200);
       await replyToMessage(runtime, message, `I hit an error: ${reason}`, inv.channel);
-    } finally {
-      clearInterval(typingTimer);
     }
   });
 }

@@ -74,7 +74,7 @@ No `DISCORD_OWNER_ID`? On first start M1 logs a one-time claim code; the first p
 
 - **Mention** it, **reply** to one of its messages, or **DM** it (owner only). Mentioning a role with the bot's name, or any role the bot itself holds, also counts as addressing it.
 - `/ask prompt:<…>` runs a task and replies in place, showing live progress the same way.
-- **Live status:** while M1 works on a message it replies with `*working…*` and edits that message as it goes — e.g. `*working…* — reading messages in #general`, `*working…* — editing channel #rules`, `*working…* — thinking…` (edits are throttled and always show the latest activity). When the answer is ready it deletes the status message and replies to your message with the result. `/ask` shows the same progress inside its deferred reply.
+- **Live status:** while M1 works on a message it replies with `*working…*` and edits that message as it goes — e.g. `*working…* — reading messages in #general`, `*working…* — editing channel #rules`, `*working…* — thinking…` (edits are throttled and always show the latest activity). When the answer is ready it deletes the status message and replies to your message with the result. The status message *is* the typing indicator — M1 never sends separate `typing…` pings while it works. `/ask` shows the same progress inside its deferred reply.
 - **No per-turn action limit:** a turn keeps calling tools until the job is done — it is bounded only by `/agent stop` and your usage limit, never by a step counter.
 - `@M1 create a #announcements channel under Staff with slowmode 30`
 - `@M1 give @sam the Helper role and tell them welcome`
