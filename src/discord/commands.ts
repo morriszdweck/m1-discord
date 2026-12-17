@@ -12,7 +12,7 @@ import { runHeartbeat } from "../heartbeat.js";
 import { formatLocal, parseSchedule } from "../schedule.js";
 import { runScheduledTask } from "../tasks.js";
 import { formatWait } from "../dm.js";
-import { formatReset, formatTokens, limitNotice, usageFooter, usageStatus } from "../usage.js";
+import { formatTokens, limitNotice, usageFooter, usageStatus } from "../usage.js";
 import { buildToolContext, canInteract, guildKeyOf, invocationFromInteraction, isStaff, runAgentTurn } from "./router.js";
 import { getTool } from "./tools/index.js";
 import { ToolError } from "./tools/types.js";
@@ -221,8 +221,8 @@ async function ephemeral(interaction: ChatInputCommandInteraction, content: stri
 
 function helpBudgetLine(runtime: Runtime): string {
   const usage = runtime.usage;
-  if (!usage.enabled) return "**Usage budget:** no per-person token limit is configured right now.";
-  return `**Usage budget:** each person gets ${formatTokens(usage.limit)} tokens per rolling ${usage.windowText} session (prompt + completion). Every reply ends with your remaining percentage; if you hit the limit I stop and tell you when it frees up. Task and watcher runs pause while their creator is over budget.`;
+  if (!usage.enabled) return "**Usage:** no per-person token limit is configured right now.";
+  return `**Usage:** each person's token usage (prompt + completion) is tracked over a rolling ${usage.windowText} session — every reply shows your tokens used and percentage left, and /agent status shows the same line. If you hit the session limit I stop and tell you when your usage frees up. Task and watcher runs pause while their creator is at the limit.`;
 }
 
 function helpText(botName: string, budgetLine: string): string {
@@ -293,7 +293,7 @@ async function handleAgent(runtime: Runtime, interaction: ChatInputCommandIntera
           ? `one per person every ${formatWait(runtime.config.dmCooldownMinutes * 60_000)}`
           : "no per-person cooldown"
       } · up to ${runtime.config.dmHourlyLimit}/hour per requester`,
-      `Your budget: ${usageStatus(runtime.usage, interaction.user.id)}`,
+      `Your usage: ${usageStatus(runtime.usage, interaction.user.id)}`,
     ];
     if (config) {
       lines.push(
@@ -339,14 +339,12 @@ async function handleAgent(runtime: Runtime, interaction: ChatInputCommandIntera
       }
     }
 
-    // Per-person rolling session token budget.
+    // Transparent per-person usage for the rolling session window (no cap number shown).
     lines.push("");
     if (!runtime.usage.enabled) {
-      lines.push("**Token budget** — no per-person limit configured (unlimited).");
+      lines.push("**Usage** — no per-person limit configured (unlimited).");
     } else {
-      lines.push(
-        `**Token budget** — ${formatTokens(runtime.usage.limit)} per person per rolling ${runtime.usage.windowText} session`,
-      );
+      lines.push(`**Usage** — rolling ${runtime.usage.windowText} session per person (prompt + completion tokens)`);
       const meStatus = usageStatus(runtime.usage, interaction.user.id, nowMs);
       lines.push(`You: ${meStatus}`);
       const top = runtime.usage.topUsers(nowMs, 6);

@@ -58,11 +58,14 @@ export function windowLabel(windowMs: number): string {
   return `${h}h ${m}m`;
 }
 
-/** The message shown when a person has used up their session token budget. */
+/**
+ * The message shown when a person has used up their session allowance. Deliberately reports only
+ * transparent usage (tokens used, when it frees up) and never the configured cap.
+ */
 export function limitNotice(block: UsageBlock): string {
   return (
-    `⚠️ Usage limit reached — you've used ${formatTokens(block.used)} of your ${formatTokens(block.limit)}-token budget ` +
-    `for this ${windowLabel(block.windowMs)} session. Older usage rolls off in ~${formatReset(block.resetInMs)}; try again then.`
+    `⚠️ Session usage limit reached — you've used ${formatTokens(block.used)} tokens in this ${windowLabel(block.windowMs)} session. ` +
+    `Older usage rolls off continuously; try again in ~${formatReset(block.resetInMs)}.`
   );
 }
 
@@ -238,20 +241,26 @@ export class UsageMeter {
   }
 }
 
-/** One-line summary of a person's remaining session budget, used by /agent status and /agent usage. */
+/**
+ * One-line transparent usage summary (tokens used this session + percentage left), used by
+ * /agent status and /agent usage. Never mentions the configured cap.
+ */
 export function usageStatus(meter: UsageMeter, userId: string, now: number = Date.now()): string {
   if (!meter.enabled) return "unlimited tokens (no usage limit configured)";
   const used = meter.used(userId, now);
   const left = meter.remainingPercent(userId, now);
   const block = meter.blockReason(userId, now);
-  const capped = block ? ` — capped, frees up in ~${formatReset(block.resetInMs)}` : "";
-  return `${left}% left · ${formatTokens(used)} of ${formatTokens(meter.limit)} tokens used this ${meter.windowText} session${capped}`;
+  const capped = block ? ` — at the session limit, frees up in ~${formatReset(block.resetInMs)}` : "";
+  return `${formatTokens(used)} tokens used this ${meter.windowText} session · ${left}% left${capped}`;
 }
 
-/** Small grey footer appended to chat / /ask replies with the speaker's remaining session budget. */
+/**
+ * Small grey footer appended to chat / /ask replies showing the speaker's transparent usage
+ * for the rolling session (tokens used + percentage left). Never mentions the configured cap.
+ */
 export function usageFooter(meter: UsageMeter, userId: string, now: number = Date.now()): string {
   if (!meter.enabled) return "";
+  const used = meter.used(userId, now);
   const pct = meter.remainingPercent(userId, now);
-  const left = meter.remaining(userId, now);
-  return `\n-# Budget: ${pct}% left · ${formatTokens(left)} of ${formatTokens(meter.limit)} tokens (per ${meter.windowText} session)`;
+  return `\n-# Usage this ${meter.windowText} session: ${formatTokens(used)} tokens used · ${pct}% left`;
 }

@@ -221,8 +221,8 @@ describe("UsageMeter (20M tokens per rolling 5-hour session)", () => {
   });
 });
 
-describe("usage notices", () => {
-  test("limitNotice explains the limit, window and reset", () => {
+describe("usage notices (transparent usage, no cap number shown)", () => {
+  test("limitNotice reports tokens used, the window and when usage frees up — never the cap", () => {
     const notice = limitNotice({
       kind: "user",
       used: 20_000_000,
@@ -230,22 +230,38 @@ describe("usage notices", () => {
       windowMs: FIVE_H,
       resetInMs: 80 * MIN,
     });
-    expect(notice).toContain("Usage limit reached");
-    expect(notice).toContain("20M-token budget");
+    expect(notice).toContain("Session usage limit reached");
+    expect(notice).toContain("20M tokens");
     expect(notice).toContain("5h session");
     expect(notice).toContain("1h 20m");
+    expect(notice).not.toContain("budget");
+    expect(notice).not.toContain("of your");
+    expect(notice).not.toContain("-token");
   });
 
-  test("usageFooter and usageStatus show remaining budget", () => {
+  test("usageFooter and usageStatus show tokens used and percent left without naming the cap", () => {
     const { meter } = makeMeter();
     meter.add("u1", 5_000_000, T0);
-    expect(usageFooter(meter, "u1", T0)).toBe("\n-# Budget: 75% left · 15M of 20M tokens (per 5h session)");
-    expect(usageStatus(meter, "u1", T0)).toBe("75% left · 5M of 20M tokens used this 5h session");
+    const footer = usageFooter(meter, "u1", T0);
+    expect(footer).toBe("\n-# Usage this 5h session: 5M tokens used · 75% left");
+    expect(footer).not.toContain("20M");
+    expect(footer).not.toContain("of 20M");
+    expect(footer.toLowerCase()).not.toContain("budget");
+    const status = usageStatus(meter, "u1", T0);
+    expect(status).toBe("5M tokens used this 5h session · 75% left");
+    expect(status).not.toContain("20M");
+
+    // Same usage under a much larger configured cap: the text still only reports usage, not the cap.
+    const { meter: generous } = makeMeter({ limit: 80_000_000 });
+    generous.add("u1", 5_000_000, T0);
+    expect(usageStatus(generous, "u1", T0)).toBe("5M tokens used this 5h session · 94% left");
+    expect(usageFooter(generous, "u1", T0)).toBe("\n-# Usage this 5h session: 5M tokens used · 94% left");
+    expect(usageStatus(generous, "u1", T0)).not.toContain("80M");
+    expect(usageFooter(generous, "u1", T0)).not.toContain("80M");
 
     meter.add("u1", 15_000_000, T0 + 10 * MIN);
     const capped = usageStatus(meter, "u1", T0 + 10 * MIN);
-    expect(capped).toContain("0% left");
-    expect(capped).toContain("capped, frees up in ~4h 50m");
+    expect(capped).toBe("20M tokens used this 5h session · 0% left — at the session limit, frees up in ~4h 50m");
   });
 });
 
