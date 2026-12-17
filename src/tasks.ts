@@ -1,7 +1,6 @@
 import type { Guild } from "discord.js";
 import { runTurn } from "./agent/loop.js";
 import { beginRun, endRun } from "./control.js";
-import { limitNotice } from "./usage.js";
 import { buildSystemPrompt } from "./agent/prompt.js";
 import { buildToolContext, replyToChannel, type Invocation } from "./discord/router.js";
 import type { Runtime } from "./runtime.js";
@@ -42,19 +41,6 @@ export async function runScheduledTask(
       resolveChannel(guild, await runtime.store.activeChannel(guild.id)) ??
       (guild.systemChannel && guild.systemChannel.isTextBased() ? guild.systemChannel : null);
     if (!channel) return { ran: false, status: "error: no writable channel" };
-
-    // Charge the creator's token budget; skip without spending when it's already used up.
-    const preBudget = runtime.usage.blockReason(task.createdBy);
-    if (preBudget) {
-      runtime.logger.info("scheduled task skipped: token budget reached", {
-        guildId: guild.id,
-        taskId: task.id,
-        name: task.name,
-        used: preBudget.used,
-        limit: preBudget.limit,
-      });
-      return { ran: false, status: "skipped — creator's usage limit reached" };
-    }
 
     const creator = await guild.members.fetch(task.createdBy).catch(() => null);
     const member = creator ?? guild.members.me ?? null;
@@ -110,11 +96,6 @@ export async function runScheduledTask(
         logger: runtime.logger.child({ guildId: guild.id, channelId: channel.id, taskId: task.id }),
         sessionId: `${guild.id}:task:${task.id}`,
         signal: run.controller.signal,
-        onUsage: (u) => runtime.usage.add(task.createdBy, u.prompt + u.completion),
-        limitReason: () => {
-          const block = runtime.usage.blockReason(task.createdBy);
-          return block ? limitNotice(block) : null;
-        },
       });
     } finally {
       endRun(run);
@@ -135,13 +116,7 @@ export async function runScheduledTask(
         bot: true,
       });
     }
-    const status = result.limited
-      ? "usage limit reached — stopped mid-task"
-      : result.stopped
-        ? "stopped by request"
-        : skip
-          ? "ok (nothing worth posting)"
-          : `ok — posted in #${channelName}`;
+    const status = result.stopped ? "stopped by request" : skip ? "ok (nothing worth posting)" : `ok — posted in #${channelName}`;
     runtime.logger.info("scheduled task complete", {
       guildId: guild.id,
       taskId: task.id,
@@ -152,7 +127,6 @@ export async function runScheduledTask(
       ms: Date.now() - started,
       posted: !skip,
       stopped: result.stopped || undefined,
-      limited: result.limited || undefined,
       truncated: result.truncated || undefined,
     });
     return { ran: true, status, posted: !skip, text: result.text };

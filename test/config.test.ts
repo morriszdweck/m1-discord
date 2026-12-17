@@ -25,8 +25,6 @@ describe("loadConfig", () => {
         LOG_LEVEL: "loud",
         DM_COOLDOWN_MINUTES: "15",
         DM_HOURLY_LIMIT: "3",
-        USER_TOKEN_LIMIT: "25000000",
-        USER_TOKEN_WINDOW_HOURS: "8",
       },
     });
     expect(cfg.ownerIds).toEqual(["123456789012345678", "223456789012345678"]);
@@ -38,44 +36,6 @@ describe("loadConfig", () => {
     expect(cfg.baseUrl).toBe("https://opencode.ai/inference/go/openai/v1");
     expect(cfg.dmCooldownMinutes).toBe(15);
     expect(cfg.dmHourlyLimit).toBe(3);
-    expect(cfg.userTokenLimit).toBe(25_000_000);
-    expect(cfg.userTokenWindowHours).toBe(8);
-  });
-
-  test("usage budget defaults to 8M tokens per 1-hour window and clamps bad values", () => {
-    const defaults = loadConfig({ cwd: EMPTY_CWD, env: { DISCORD_TOKEN: "tok", OPENCODE_API_KEY: "key" } });
-    expect(defaults.userTokenLimit).toBe(8_000_000);
-    expect(defaults.userTokenWindowHours).toBe(1);
-
-    const zero = loadConfig({
-      cwd: EMPTY_CWD,
-      env: { DISCORD_TOKEN: "tok", OPENCODE_API_KEY: "key", USER_TOKEN_LIMIT: "0" },
-    });
-    expect(zero.userTokenLimit).toBe(0);
-
-    const clamped = loadConfig({
-      cwd: EMPTY_CWD,
-      env: {
-        DISCORD_TOKEN: "tok",
-        OPENCODE_API_KEY: "key",
-        USER_TOKEN_LIMIT: "-5",
-        USER_TOKEN_WINDOW_HOURS: "0",
-      },
-    });
-    expect(clamped.userTokenLimit).toBe(0);
-    expect(clamped.userTokenWindowHours).toBe(1);
-
-    const huge = loadConfig({
-      cwd: EMPTY_CWD,
-      env: {
-        DISCORD_TOKEN: "tok",
-        OPENCODE_API_KEY: "key",
-        USER_TOKEN_LIMIT: "999999999999",
-        USER_TOKEN_WINDOW_HOURS: "99999",
-      },
-    });
-    expect(huge.userTokenLimit).toBe(2_000_000_000);
-    expect(huge.userTokenWindowHours).toBe(720);
   });
 
   test("DM throttle settings have safe defaults and clamp bad values", () => {

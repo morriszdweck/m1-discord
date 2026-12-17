@@ -12,7 +12,6 @@ import { runHeartbeat } from "../heartbeat.js";
 import { formatLocal, parseSchedule } from "../schedule.js";
 import { runScheduledTask } from "../tasks.js";
 import { formatWait } from "../dm.js";
-import { limitNotice, usageFooter, usageStatus, windowPhrase } from "../usage.js";
 import { buildToolContext, canInteract, guildKeyOf, invocationFromInteraction, isStaff, runAgentTurn } from "./router.js";
 import { getTool } from "./tools/index.js";
 import { ToolError } from "./tools/types.js";
@@ -235,13 +234,7 @@ async function ephemeral(interaction: ChatInputCommandInteraction, content: stri
   }
 }
 
-function helpBudgetLine(runtime: Runtime): string {
-  const usage = runtime.usage;
-  if (!usage.enabled) return "**Usage:** no per-person usage limit is configured right now.";
-  return `**Usage:** each person's usage is tracked over a rolling ${usage.windowText} window — every reply shows your remaining percentage, and /agent status shows the same line. If you hit the usage limit I stop and tell you when it frees up. Task and watcher runs pause while their creator is at the limit.`;
-}
-
-function helpText(botName: string, budgetLine: string): string {
+function helpText(botName: string): string {
   return [
     `**${botName} — quick guide**`,
     "**Talk to me:** mention me in a channel, reply to one of my messages, DM me, or use `/ask`. The owner can add auto-reply channels with `/agent channel`.",
@@ -255,7 +248,6 @@ function helpText(botName: string, budgetLine: string): string {
     "**Scheduled tasks:** just ask me in chat — \"every hour, continue the archive batch in #general\" or \"post a good-morning message daily at 09:00\" — or use `/agent task action:add name:morning when:\"daily 09:00\" prompt:\"…\"`. Also supports `every 30m`, `weekdays 08:30`, `weekly mon 10:00`, `in 2h`, `once 2026-12-16 18:00`. `/agent task action:list` shows them.",
     "**Watchers:** ask me in chat (\"watch for 'refund' and alert #staff\", \"alert me when a channel is renamed or its topic changes\", \"check channel names and statuses every 30m\") or use `/agent watch action:add` — `type:keyword` (match:\"refund,chargeback\"), `type:unanswered` (minutes:60), `type:join`, `type:channel` (changes:renamed,topic,slowmode,nsfw,locked,category,created,deleted) or `type:check` (every_minutes:15: M1 inspects the server and only posts if something needs attention). `/agent watch action:list` shows them; `action:run name:…` tests one now.",
     "**Member DMs:** staff can ask me to `send_dm` to one member at a time, or use `/agent dm member:@sam message:\"…\"`. Cooldowns are enforced: each person can only be DM'd once per cooldown window (bot-wide), and each requester has an hourly cap.",
-    budgetLine,
     "**Stop:** `/agent stop` — or just say `stop` (mention me, or reply to my message) — aborts whatever I'm doing in this server: chat turns, scheduled tasks, watchers, the heartbeat. Staff only.",
     "**Owner commands:** `/agent persona`, `/agent autonomy`, `/agent access`, `/agent channel`, `/agent trust`, `/agent autoapprove`, `/agent memberadmin`, `/agent heartbeat`, `/agent task`, `/agent watch`, `/agent stop`, `/agent pause`, `/agent resume`, `/agent reset`, `/agent usage`.",
     "**Permissions:** anyone can talk to me and gets an answer, but I only see what they can see in Discord. The owner, trusted users (`/agent trust`), and server admins (Manage Server / Administrator) can have me make changes — always limited by their own Discord permissions.",
@@ -269,7 +261,7 @@ async function handleAgent(runtime: Runtime, interaction: ChatInputCommandIntera
 
   if (sub === "help") {
     // The guide is longer than one Discord message (2000-char cap), so send it as ephemeral chunks.
-    const chunks = chunkMessage(helpText(runtime.client.user.username, helpBudgetLine(runtime)), 1_800);
+    const chunks = chunkMessage(helpText(runtime.client.user.username), 1_800);
     await ephemeral(interaction, chunks[0] ?? "…");
     for (const chunk of chunks.slice(1)) {
       await interaction.followUp({ content: chunk, flags: MessageFlags.Ephemeral }).catch(() => undefined);
@@ -314,7 +306,6 @@ async function handleAgent(runtime: Runtime, interaction: ChatInputCommandIntera
           ? `one per person every ${formatWait(runtime.config.dmCooldownMinutes * 60_000)}`
           : "no per-person cooldown"
       } · up to ${runtime.config.dmHourlyLimit}/hour per requester`,
-      `Your usage: ${usageStatus(runtime.usage, interaction.user.id)}`,
     ];
     if (config) {
       lines.push(
@@ -338,45 +329,20 @@ async function handleAgent(runtime: Runtime, interaction: ChatInputCommandIntera
 
   if (sub === "usage") {
     if (!owner) return ephemeral(interaction, "Only the owner can view usage.");
-    const nowMs = Date.now();
-    const lines: string[] = [];
-
-    // OpenCode Go subscription meters (5-hour / weekly / monthly).
-    if (!(runtime.llm instanceof GoClient)) {
-      lines.push("**OpenCode Go meters** — offline mock model (no quota used).");
-    } else {
-      try {
-        const raw = (await runtime.llm.usage()) as {
-          usage?: Record<string, { status?: string; percent?: number; resetsAt?: string }>;
-        };
-        const meters = raw.usage ?? {};
-        for (const [name, m] of Object.entries(meters)) {
-          const reset = m.resetsAt ? new Date(m.resetsAt).toISOString().replace("T", " ").slice(0, 16) + " UTC" : "?";
-          lines.push(`**Go ${name}**: ${m.percent ?? "?"}% used (${m.status ?? "?"}) — resets ${reset}`);
-        }
-        if (Object.keys(meters).length === 0) lines.push("**OpenCode Go meters** — no data returned.");
-      } catch (err) {
-        lines.push(`**OpenCode Go meters** — could not read: ${shorten((err as Error).message, 150)}`);
-      }
+    if (!(runtime.llm instanceof GoClient)) return ephemeral(interaction, "Running the offline mock model — no quota to report.");
+    try {
+      const raw = (await runtime.llm.usage()) as {
+        usage?: Record<string, { status?: string; percent?: number; resetsAt?: string }>;
+      };
+      const meters = raw.usage ?? {};
+      const lines = Object.entries(meters).map(([name, m]) => {
+        const reset = m.resetsAt ? new Date(m.resetsAt).toISOString().replace("T", " ").slice(0, 16) + " UTC" : "?";
+        return `**${name}**: ${m.percent ?? "?"}% used (${m.status ?? "?"}) — resets ${reset}`;
+      });
+      await ephemeral(interaction, lines.length ? lines.join("\n") : "No usage data returned.");
+    } catch (err) {
+      await ephemeral(interaction, `Could not read usage: ${shorten((err as Error).message, 200)}`);
     }
-
-    // Transparent per-person usage for the rolling window: percentages only, no tokens or cap.
-    lines.push("");
-    if (!runtime.usage.enabled) {
-      lines.push("**Usage** — no per-person limit configured (unlimited).");
-    } else {
-      lines.push(`**Usage** — rolling ${runtime.usage.windowText} window per person`);
-      lines.push(`You: ${usageStatus(runtime.usage, interaction.user.id, nowMs)}`);
-      const top = runtime.usage.topUsers(nowMs, 6);
-      if (top.length > 0) {
-        const usedPct = (tokens: number) => Math.min(100, Math.round((tokens / runtime.usage.limit) * 100));
-        lines.push(
-          `Most usage ${windowPhrase(runtime.usage.windowMs)}: ` +
-            top.map((t) => `<@${t.userId}> ${usedPct(t.tokens)}% used`).join(" · "),
-        );
-      }
-    }
-    await ephemeral(interaction, lines.join("\n"));
     return;
   }
 
@@ -790,7 +756,7 @@ async function handleAgent(runtime: Runtime, interaction: ChatInputCommandIntera
         await interaction.editReply({
           content: ran
             ? `Watcher **${watcher.name}** ran — it posted in <#${watcher.channelId}> unless its reply was SKIP.`
-            : `Watcher **${watcher.name}** didn't run (it may already be running, its target channel may be missing, or its creator is over their usage limit).`,
+            : `Watcher **${watcher.name}** didn't run (it may already be running or its target channel may be missing).`,
         });
         return;
       }
@@ -894,11 +860,6 @@ async function handleAsk(runtime: Runtime, interaction: ChatInputCommandInteract
     await ephemeral(interaction, "M1 only takes requests from the owner and trusted staff in this server.");
     return;
   }
-  const askBudget = runtime.usage.blockReason(inv.authorId);
-  if (askBudget) {
-    await ephemeral(interaction, limitNotice(askBudget));
-    return;
-  }
   await interaction.deferReply();
   await runtime.store.appendMessage(inv.guildId, inv.channelId, {
     authorId: inv.authorId,
@@ -915,12 +876,11 @@ async function handleAsk(runtime: Runtime, interaction: ChatInputCommandInteract
     runtime.stats.completionTokens += result.usage.completion;
 
     if (result.stopped) {
-      await interaction.editReply({ content: result.limited ? result.text : "⏹ Stopped. That request is no longer running." });
+      await interaction.editReply({ content: "⏹ Stopped. That request is no longer running." });
       return;
     }
 
-    const outgoing = result.text + usageFooter(runtime.usage, inv.authorId);
-    const chunks = chunkMessage(sanitizeOutgoing(outgoing));
+    const chunks = chunkMessage(sanitizeOutgoing(result.text));
     await interaction.editReply({ content: chunks[0] ?? "…", allowedMentions: { parse: [] } });
     for (const chunk of chunks.slice(1)) {
       await interaction.followUp({ content: chunk, allowedMentions: { parse: [] } }).catch(() => undefined);

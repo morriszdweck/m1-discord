@@ -1,13 +1,9 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { ChannelType, Events, PermissionFlagsBits } from "discord.js";
 import type { Llm, LlmRequest } from "../src/agent/types.js";
 import { clearAllRuns } from "../src/control.js";
 import type { Runtime } from "../src/runtime.js";
 import { defaultGuildConfig, type ChannelState, type GuildSnapshot, type Watcher } from "../src/store.js";
-import { UsageMeter } from "../src/usage.js";
 import { describeChanges, filterChanges, parseChangeKinds } from "../src/watcher-rules.js";
 import {
   attachWatcherEvents,
@@ -25,10 +21,8 @@ import {
 } from "../src/watchers.js";
 
 const quiet = { debug() {}, info() {}, warn() {}, error() {}, child() { return this; } };
-const dirs: string[] = [];
 afterEach(() => {
   clearAllRuns();
-  for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
 // ---------------------------------------------------------------------------
@@ -113,9 +107,6 @@ function makeLlm(reply = "SKIP") {
 }
 
 function makeRuntime(opts: { guild: any; store: any; llm: Llm; handlers?: Map<string, Function> }): Runtime {
-  const dir = mkdtempSync(join(tmpdir(), "m1-watch-"));
-  dirs.push(dir);
-  const usage = new UsageMeter(join(dir, "usage.json"), { limit: 0, windowMs: 3_600_000 }, quiet as never);
   const client: any = {
     user: { id: "bot-1", username: "M1" },
     guilds: { cache: new Map([[opts.guild.id, opts.guild]]) },
@@ -129,7 +120,6 @@ function makeRuntime(opts: { guild: any; store: any; llm: Llm; handlers?: Map<st
     llm: opts.llm,
     logger: quiet,
     dmThrottle: {},
-    usage,
     stats: { turns: 0, toolCalls: 0, errors: 0, promptTokens: 0, completionTokens: 0 },
     ownerIds: new Set(["u1"]),
     startedAt: Date.now(),

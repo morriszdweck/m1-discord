@@ -20,10 +20,8 @@ export interface TurnResult {
   ms: number;
   /** True when the model hit the output-token cap at least once during this turn. */
   truncated: boolean;
-  /** True when the run was aborted (stop requested or token budget reached). */
+  /** True when the run was aborted (stop requested). */
   stopped?: boolean;
-  /** True when the run stopped because the person's token budget was reached. */
-  limited?: boolean;
 }
 
 /** Generous output budget: with thinking on "high", 1.8k tokens is spent before the first tool call. */
@@ -43,10 +41,6 @@ export interface RunTurnOptions {
   readOnly?: boolean;
   /** Abort signal: checked before every model call and every tool call. */
   signal?: AbortSignal;
-  /** Called after every model call with that call's token usage (for budget metering). */
-  onUsage?: (tokens: { prompt: number; completion: number }) => void;
-  /** Checked before every model call; a non-null string stops the turn with that message. */
-  limitReason?: () => string | null;
 }
 
 interface ToolOutcome {
@@ -184,14 +178,14 @@ export async function runTurn(options: RunTurnOptions): Promise<TurnResult> {
   const specs = toolSpecs(Boolean(options.readOnly));
   const signal = options.signal;
 
-  /** Ends the turn early: drops any confirmation this turn created and reports stopped/limited. */
-  const boundary = (message: string, limited = false): TurnResult => {
+  /** Ends the turn early (stop requested): drops any confirmation this turn created. */
+  const stoppedResult = (): TurnResult => {
     for (const p of pending) {
       void ctx.store?.removePending?.(ctx.guildId, p.id)?.catch?.(() => undefined);
     }
     pending.length = 0;
     return {
-      text: message,
+      text: "Stopped by request.",
       steps,
       toolCalls: toolCallCount,
       pending,
@@ -199,24 +193,14 @@ export async function runTurn(options: RunTurnOptions): Promise<TurnResult> {
       ms: Date.now() - started,
       truncated,
       stopped: true,
-      limited: limited || undefined,
     };
   };
-  const stoppedResult = (): TurnResult => boundary("Stopped by request.");
-  const limitCheck = (): TurnResult | null => {
-    const message = options.limitReason?.();
-    return message ? boundary(message, true) : null;
-  };
-  const meter = (u: { promptTokens?: number; completionTokens?: number } | undefined): void => {
-    options.onUsage?.({ prompt: u?.promptTokens ?? 0, completion: u?.completionTokens ?? 0 });
-  };
-  // No step cap: a turn keeps going until the model gives a final answer, it is stopped, the
-  // person's usage limit is reached, or the output-length guard trips.
+
+  // No step cap: a turn keeps going until the model gives a final answer, it is stopped, or
+  // the output-length guard trips.
   let lengthNudges = 0;
   for (let step = 1; ; step++) {
     if (signal?.aborted) return stoppedResult();
-    const overBudget = limitCheck();
-    if (overBudget) return overBudget;
     compactOldToolResults(messages);
     steps = step;
     let response;
@@ -228,7 +212,6 @@ export async function runTurn(options: RunTurnOptions): Promise<TurnResult> {
     }
     usage.prompt += response.usage?.promptTokens ?? 0;
     usage.completion += response.usage?.completionTokens ?? 0;
-    meter(response.usage);
     if (signal?.aborted) return stoppedResult();
 
     const calls: ToolCall[] = response.toolCalls ?? [];
@@ -321,14 +304,11 @@ export async function runTurn(options: RunTurnOptions): Promise<TurnResult> {
 
     if (pending.length > 0) {
       if (signal?.aborted) return stoppedResult();
-      const phrasingBudget = limitCheck();
-      if (phrasingBudget) return phrasingBudget;
       // One last, tool-free pass so the reply is in M1's voice, then hand off to the confirmation UI.
       try {
         const phrasing = await llm.chat({ messages, sessionId, maxTokens: CONFIRM_PHRASE_MAX_TOKENS, signal });
         usage.prompt += phrasing.usage?.promptTokens ?? 0;
         usage.completion += phrasing.usage?.completionTokens ?? 0;
-        meter(phrasing.usage);
         if (signal?.aborted) return stoppedResult();
         text = phrasing.content.trim() || fallbackConfirmation(pending);
       } catch {

@@ -1,7 +1,6 @@
 import type { Client } from "discord.js";
 import type { AppConfig } from "./config.js";
 import type { DmThrottle } from "./dm.js";
-import type { UsageMeter } from "./usage.js";
 import type { Llm } from "./agent/types.js";
 import type { Logger } from "./logger.js";
 import type { KeyedQueue } from "./queue.js";
@@ -25,8 +24,6 @@ export interface Runtime {
   logger: Logger;
   queue: KeyedQueue;
   dmThrottle: DmThrottle;
-  /** Per-person rolling token budgets (prompt + completion per usage session). */
-  usage: UsageMeter;
   startedAt: number;
   ownerIds: Set<string>;
   stats: RuntimeStats;

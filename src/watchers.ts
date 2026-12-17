@@ -1,7 +1,6 @@
 import { ChannelType, Events, PermissionFlagsBits, type Guild, type GuildMember, type Message, type TextBasedChannel } from "discord.js";
 import { runTurn } from "./agent/loop.js";
 import { beginRun, endRun } from "./control.js";
-import { limitNotice } from "./usage.js";
 import { buildSystemPrompt } from "./agent/prompt.js";
 import { buildToolContext, replyToChannel, type Invocation } from "./discord/router.js";
 import type { Runtime } from "./runtime.js";
@@ -409,18 +408,6 @@ export async function triggerWatcher(
     runtime.logger.warn("watcher skipped: target channel missing", { guildId: guild.id, watcherId: watcher.id });
     return false;
   }
-  // Charge the watcher creator's token budget; skip quietly when it's used up.
-  const preBudget = runtime.usage.blockReason(watcher.createdBy);
-  if (preBudget) {
-    runtime.logger.info("watcher skipped: token budget reached", {
-      guildId: guild.id,
-      watcherId: watcher.id,
-      name: watcher.name,
-      used: preBudget.used,
-      limit: preBudget.limit,
-    });
-    return false;
-  }
   running.add(key);
   // Record the trigger time first so the same event cannot fire twice in parallel ticks.
   await runtime.store.updateWatcher(guild.id, watcher.id, { lastTriggeredAt: new Date(now).toISOString() }).catch(() => null);
@@ -483,11 +470,6 @@ export async function triggerWatcher(
         logger: runtime.logger.child({ guildId: guild.id, channelId: channel.id, watcherId: watcher.id }),
         sessionId: `${guild.id}:watcher:${watcher.id}`,
         signal: run.controller.signal,
-        onUsage: (u) => runtime.usage.add(watcher.createdBy, u.prompt + u.completion),
-        limitReason: () => {
-          const block = runtime.usage.blockReason(watcher.createdBy);
-          return block ? limitNotice(block) : null;
-        },
       });
     } finally {
       endRun(run);
@@ -519,11 +501,10 @@ export async function triggerWatcher(
       ms: Date.now() - started,
       posted: !skip,
       stopped: result.stopped || undefined,
-      limited: result.limited || undefined,
       truncated: result.truncated || undefined,
     });
     // Check watchers remember the new snapshot + check time once the run completes, so the next
-    // run only reports changes that happened since this one. Stopped/limited runs retry later.
+    // run only reports changes that happened since this one. Stopped runs retry later.
     if (!result.stopped && opts.snapshot) {
       await runtime.store
         .updateWatcher(guild.id, watcher.id, { snapshot: opts.snapshot, lastCheckAt: new Date(now).toISOString() })
