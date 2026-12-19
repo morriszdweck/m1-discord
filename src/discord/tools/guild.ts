@@ -39,6 +39,18 @@ function summary(guild: Guild) {
   };
 }
 
+/** Friendly message for a failed rename (nickname or global username). */
+function renameFailure(err: unknown, what: string): string {
+  const e = err as { code?: number; status?: number; message?: string };
+  if (e?.status === 429 || e?.code === 20028) {
+    return `I couldn't ${what}: Discord rate-limits name changes (about 2 username changes per hour). Try again later.`;
+  }
+  if (e?.code === 50035) {
+    return `I couldn't ${what}: Discord rejected that name — it may be invalid, reserved, or already taken.`;
+  }
+  return `I couldn't ${what}: ${(e?.message ?? String(err)).slice(0, 160)}`;
+}
+
 export const guildTools: ToolDef[] = [
   {
     name: "get_guild_info",
@@ -153,6 +165,75 @@ export const guildTools: ToolDef[] = [
       if (!invite) throw new ToolError(`No active invite with code "${code}".`);
       await invite.delete(`Revoked by ${ctx.userName} via M1`);
       return { revoked: code };
+    },
+  },
+  {
+    name: "rename_self",
+    description:
+      "Rename M1 itself. scope='server' (default) changes its nickname in this server only (needs Manage Nicknames); scope='global' (owner only) changes its Discord username across every server — 2–32 lowercase letters, numbers, dots or underscores; Discord rate-limits username changes (about 2 per hour).",
+    schema: objectSchema(
+      {
+        name: STR("New name: 1–32 characters for a server nickname; 2–32 lowercase letters, numbers, dots or underscores for a global username.", {
+          minLength: 1,
+          maxLength: 32,
+        }),
+        scope: STR("server = nickname in this server only (default) | global = username everywhere (owner only)", {
+          enum: ["server", "global"],
+        }),
+      },
+      ["name"],
+    ),
+    write: true,
+    execute: async (ctx, args) => {
+      const guild = requireGuild(ctx);
+      const scope = args.scope === "global" ? "global" : "server";
+      const raw = String(args.name).trim();
+      if (!raw) throw new ToolError("The new name cannot be empty.");
+      if (raw.length > 32) throw new ToolError("Names can be at most 32 characters.");
+      if (/@everyone|@here/i.test(raw)) throw new ToolError("I can't put @everyone or @here in my name.");
+
+      if (scope === "global") {
+        if (!ctx.isOwner) {
+          throw new ToolError(
+            "Only the owner can change my global username. Use scope=server to change my nickname in this server.",
+          );
+        }
+        const username = raw.toLowerCase();
+        if (!/^[a-z0-9._]{2,32}$/.test(username) || username.includes("..")) {
+          throw new ToolError(
+            "Global usernames must be 2–32 characters using lowercase letters, numbers, dots or underscores only — no spaces, capitals or other symbols.",
+          );
+        }
+        try {
+          await ctx.client.user.setUsername(username);
+        } catch (err) {
+          throw new ToolError(renameFailure(err, "change my global username"));
+        }
+        ctx.logger.info("renamed self (global username)", { guildId: ctx.guildId, actor: ctx.userId, username });
+        return {
+          renamed: true,
+          scope: "global",
+          username,
+          note: "My username changed everywhere. Any server where I have a nickname keeps showing that nickname.",
+        };
+      }
+
+      ensureActorPermissions(ctx, null, [PermissionFlagsBits.ManageNicknames], "rename me in this server");
+      const me = guild.members.me ?? (await guild.members.fetch(ctx.client.user.id).catch(() => null));
+      if (!me) throw new ToolError("I couldn't find myself in this server — try again in a moment.");
+      try {
+        await me.setNickname(raw, `Renamed by ${ctx.userName} via M1`);
+      } catch (err) {
+        throw new ToolError(renameFailure(err, "change my nickname in this server"));
+      }
+      ctx.logger.info("renamed self (server nickname)", { guildId: ctx.guildId, actor: ctx.userId, nickname: raw });
+      return {
+        renamed: true,
+        scope: "server",
+        nickname: raw,
+        server: guild.name,
+        note: "This changes what I'm called in this server only; my global username stays the same.",
+      };
     },
   },
   {
