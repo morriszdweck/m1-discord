@@ -447,6 +447,7 @@ export async function triggerWatcher(
       botPermissions: guild.members.me?.permissions.toArray() ?? [],
       attitude: config.attitude,
       botNickname: guild.members.me?.nickname ?? null,
+      mood: config.mood,
     });
     const user =
       opts.userText ??

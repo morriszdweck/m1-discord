@@ -8,6 +8,7 @@ import type { GuildConfig } from "../store.js";
 import { newId } from "../store.js";
 import { chunkMessage, sanitizeOutgoing, shorten, truncate } from "../text.js";
 import { isOwner, type Runtime } from "../runtime.js";
+import { advanceMood } from "../mood.js";
 
 const processed = new Set<string>();
 
@@ -260,6 +261,20 @@ async function handleConfirmation(runtime: Runtime, message: Message, inv: Invoc
 }
 
 export async function runAgentTurn(runtime: Runtime, inv: Invocation, prompt: string): Promise<TurnResult> {
+  // M1's mood shifts from how it is treated before the prompt is built (and persists per server).
+  const botNickname = inv.guild?.members.me?.nickname ?? null;
+  const advanced = advanceMood(inv.config.mood, {
+    text: prompt,
+    speakerId: inv.authorId,
+    speakerName: inv.authorName,
+    botName: runtime.client.user.username,
+    botNickname,
+  });
+  if (advanced.changed) {
+    inv.config = await runtime.store.patchConfig(inv.guildId, { mood: advanced.mood });
+  } else {
+    inv.config = { ...inv.config, mood: advanced.mood };
+  }
   const ctx = await buildToolContext(runtime, inv);
 
   const allNotes = await runtime.store.listNotes(inv.guildId);
@@ -285,7 +300,8 @@ export async function runAgentTurn(runtime: Runtime, inv: Invocation, prompt: st
     transcript: stableTranscript,
     botPermissions: inv.guild?.members.me?.permissions.toArray() ?? [],
     attitude: inv.config.attitude,
-    botNickname: inv.guild?.members.me?.nickname ?? null,
+    botNickname,
+    mood: inv.config.mood,
   });
 
   // Keep the status general (no server names): "Watching #web-chat", "Watching your DMs".

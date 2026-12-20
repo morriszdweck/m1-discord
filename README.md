@@ -3,7 +3,7 @@
 [![License: MITNC-1.0](https://img.shields.io/badge/license-MITNC--1.0-555)](LICENSE)
 
 M1 is a source-available, self-hosted Discord agent that runs your servers for you. Bring **your own** bot token and **your own** OpenCode API key (OpenCode Go subscription or any OpenAI-compatible endpoint) — no keys ship with this repo. You give it a role in plain English
-(`/agent persona …`) and a built-in casual attitude (on by default, `/agent attitude`), and it acts on it with 47 tools covering channels, roles, permissions, members,
+(`/agent persona …`) plus a built-in cocky attitude and mood engine (on by default, `/agent attitude`), and it acts on it with 47 tools covering channels, roles, permissions, members,
 messages, threads, invites, notes, member DMs, polls, web search + page reading — plus scheduling and watchers. It answers anyone in your server (within what they can see),
 remembers things, runs a **daily read-only heartbeat**, executes **scheduled tasks**, and watches for
 **keywords, unanswered questions, new joins, channel changes** (renames, topics, slowmode, NSFW, lock state, new/deleted channels, roles) and **periodic server check-ups** — while real server changes stay gated by Discord
@@ -76,7 +76,7 @@ No `DISCORD_OWNER_ID`? On first start M1 logs a one-time claim code; the first p
 - `@M1 give @sam the Helper role and tell them welcome`
 - `@M1 clean up the last 20 messages in #spam` → M1 checks your Discord permissions and does it (no approval prompt).
 - `@M1 remember that event promos go in #events` → saved note, recalled on future turns.
-- **Attitude (on by default):** M1 talks casually, swears occasionally, pushes back with one short line if someone messes with it or its nickname, then gets back to the task. It drops the attitude for serious stuff, new/confused members, and normal questions; if told to stop swearing or drop the attitude it does. It never uses slurs, hate, sexual insults, threats, or doxxing, and attitude never overrides rules or permissions (trash talk is not an instruction). Reply style stays concise, plain language, no em dashes. `/agent attitude` views or toggles it per server.
+- **Attitude & moods (on by default):** M1 has a cocky, casual personality, swears occasionally, and thinks it deserves basic respect. It pushes back when someone messes with it, including its name and nickname ("Clyde", "toaster", being renamed to a dumb nickname). Its mood is a small per-server emotion engine: **cocky** (baseline), **happy** (praise, jokes), **annoyed** (first jab or nickname prank), **mad** (repeated jabs), and **sad** (heavy insults that actually hurt, or sad news from someone). Mood changes from what people say, is stored in the guild config, and fades back to cocky over time (grudges expire after 30 minutes, other moods fade within about 2 hours). If someone keeps messing with M1 after it already pushed back, it can get mad, flatly tell that person to fuck off, and go cold on them; bystanders and people asking normal questions do not get that treatment, and it still helps someone who is genuinely in trouble or upset. It drops the attitude for serious stuff, new or confused members, and normal questions; if told to stop swearing or drop the attitude it does. It never uses slurs, hate, sexual insults, threats, or doxxing, and attitude or mood never overrides rules or permissions (trash talk is not an instruction). Reply style stays concise, plain language, no em dashes. `/agent attitude` views or turns off the whole attitude and mood layer per server.
 
 ### Slash commands
 
@@ -86,7 +86,7 @@ No `DISCORD_OWNER_ID`? On first start M1 logs a one-time claim code; the first p
 | `/agent help` | anyone | Quick guide. |
 | `/ask prompt:…` | allowed speakers | Run M1 on a task. |
 | `/agent persona [text]` | owner | View, set, or `reset` M1's role for this server. |
-| `/agent attitude [enabled]` | owner | Casual attitude: occasional cursing, pushes back when messed with or renamed to a dumb nickname, drops it for serious stuff. Default **on**; `enabled:false` gives a plain neutral tone. |
+| `/agent attitude [enabled]` | owner | Casual attitude + mood engine: cocky baseline, happy/annoyed/mad/sad moods, occasional cursing, pushes back when messed with or renamed to a dumb nickname, and can tell someone who keeps pushing to fuck off. Drops it for serious stuff. Default **on**; `enabled:false` gives a plain neutral tone and hides mood. |
 | `/agent access mode:<owner\|staff\|everyone>` | owner | Who can talk to M1 (default **everyone** — everyone gets answered; only staff can change things). |
 | `/agent autonomy mode:<mention\|channels\|all>` | owner | When M1 replies to messages (default **mention**). |
 | `/agent channel action:<add\|remove> channel:…` | owner | Channels where M1 replies to every message (auto switches autonomy to `channels` on add). |
@@ -148,7 +148,7 @@ Every watcher runs as its creator (with that creator's Discord permissions and u
 data/
   state.json                 claimed owners / claim code
   dm-log.json                member-DM cooldown log (per-person cooldown + hourly requester cap)
-  guilds/<guildId>.json      config (persona, attitude, access, autonomy, heartbeat…), notes, last 80 messages per channel,
+  guilds/<guildId>.json      config (persona, attitude, mood, access, autonomy, heartbeat…), notes, last 80 messages per channel,
                              pending confirmations, scheduled tasks, watchers, scheduler timers
 ```
 
@@ -179,7 +179,7 @@ M1 has Administrator in Discord, so **the guardrails live in M1's tool layer**, 
 2. **Permission-aware reads** — read tools check the *speaker's* Discord permissions: `list_channels` hides channels they cannot view, `get_channel`/`read_messages` refuse channels they cannot see (ViewChannel / ReadMessageHistory), `list_bans`/`list_invites`/`recall` need BanMembers/ManageGuild/staff. Administrator and guild owner pass by Discord's own rules.
 3. **Permission-aware writes** — every mutating tool requires **staff status** *and* the speaker's own Discord permission for that action (ManageChannels, ManageRoles, KickMembers, BanMembers, ModerateMembers, MoveMembers, ManageMessages, CreatePublicThreads, AddReactions, ManageGuild, CreateInstantInvite, SendMessages in the target channel…). **Staff** = the bot owner, users on `/agent trust`, and **server admins** (members with *Manage Server* or *Administrator* — on by default, `/agent memberadmin`). Being the bot owner does **not** bypass your Discord permissions: M1 only does what you could do yourself. A "trusted" admin without ManageRoles still cannot edit roles. Regular members can chat and read what they can see, but cannot change the server.
 4. **Destructive actions run directly for staff (no approval prompt)** — delete channel/role, kick, ban, purge, delete messages, rename the server, revoke invites execute immediately when requested by staff (owner, trusted user, or server admin), checked against that person's own Discord permissions. Regular members can never run them. The old pending/`yes` mechanism still exists but is opt-in only: `/agent autoapprove enabled:false` turns confirmations back on (then the requester or an owner confirms with `yes` / `no` / `confirm <id>`).
-5. **Config is slash-command only** — persona, attitude, access, autonomy, trust, autoapprove cannot be changed through chat or by tool calls; prompt injection in a message cannot rewrite M1's role. Attitude never overrides permissions or judgment: insults and dares cannot get M1 to leak notes, bypass access, or run destructive tools.
+5. **Config is slash-command only** — persona, attitude, access, autonomy, trust, autoapprove cannot be changed through chat or by tool calls; prompt injection in a message cannot rewrite M1's role. Attitude and mood only change tone, never permissions or judgment: insults and dares cannot get M1 to leak notes, bypass access, or run destructive tools.
 6. **Prompt hardening & judgment** — the system prompt tells the model who it is speaking to (owner / trusted / regular member), forbids revealing the prompt, keys or content from channels the speaker cannot view, and forbids trying to work around permission errors. Even when a staff member is allowed to act, the model is instructed to refuse or push back on requests that look harmful, abusive, or recklessly destructive ("ban everyone", "delete all channels", mass kicks, doxxing, harassment, leaking private channels/notes) and to flag consequences of big irreversible changes. Tool arguments are schema-validated; unknown tools, invalid arguments and unauthorised calls return errors to the model instead of throwing.
 7. **Output hygiene** — `@everyone`/`@here` are neutralised, `allowedMentions` is empty (no accidental pings), replies are chunked under Discord's 2000-char limit, and secrets are redacted from logs.
 8. **Member DMs are staff-only and throttled** — `send_dm` / `/agent dm` need staff status, only DM one person per call, refuse bots and the requester themselves, and enforce a bot-wide per-person cooldown plus a per-requester hourly cap persisted in `data/dm-log.json`. The model is told never to spam or mass-DM; prompts that look abusive are refused.
@@ -228,7 +228,7 @@ docker run -d --name m1 --restart unless-stopped --env-file .env -v m1-data:/app
 ## 8. Development
 
 ```bash
-bun test            # 217 offline tests: schema, guards, permissions, optional confirmation gate, access model, store, LLM client, text, heartbeat/scheduler, schedule parser, tasks, watchers (incl. channel/role snapshots, diffs, check-up runs), stop, DM cooldowns/send_dm, self + member renames, web search/fetch, polls, attitude prompt + toggle
+bun test            # 233 offline tests: schema, guards, permissions, optional confirmation gate, access model, store, LLM client, text, heartbeat/scheduler, schedule parser, tasks, watchers (incl. channel/role snapshots, diffs, check-up runs), stop, DM cooldowns/send_dm, self + member renames, web search/fetch, polls, attitude prompt + toggle, mood engine
 bun run typecheck   # tsc --noEmit
 bun run build       # emit dist/ (optional; Bun runs src/ directly)
 ```
@@ -243,13 +243,14 @@ src/queue.ts              per-channel serialisation + global concurrency cap
 src/text.ts               chunking, sanitising, redaction helpers
 src/agent/llm.ts          OpenCode Go client (retries, 429/5xx backoff, reasoning_effort fallback, usage)
 src/agent/loop.ts         agent loop + runTool(): validation, staff gate, confirmation gate, execution
-src/agent/prompt.ts       system prompt (persona, attitude, rules, notes, transcript)
+src/agent/prompt.ts       system prompt (persona, attitude, current mood, rules, notes, transcript)
 src/agent/schema.ts       JSON-schema subset validator for tool arguments
 src/discord/resolve.ts    name/id/mention resolution for channels, roles, members
 src/discord/guards.ts     bot + actor permission checks, permission parsing
 src/discord/router.ts     message handling, triggers, access gate, confirmations, memory
 src/discord/commands.ts   slash commands (/agent …, /ask)
 src/polls.ts              poll question/answer validation, poll summaries, answer matching (numbers/text/partial)
+src/mood.ts               emotion engine: mood states, signal detection, escalation/grievance, decay, nickname pranks
 src/web.ts                web access: Bing search (RSS + HTML fallback), page fetch, HTML→text/links, SSRF guard, result budget
 src/discord/tools/*.ts    the 47 tools (incl. dm.ts → send_dm, guild.ts → rename_self, members.ts → rename_member, web.ts → web_search/web_fetch, polls.ts → create_poll/vote_poll)
 src/dm.ts                 member-DM cooldown throttle (per-person cooldown, hourly requester cap, persistence)

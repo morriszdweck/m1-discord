@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import type { Logger } from "./logger.js";
+import { defaultMood, type MoodState } from "./mood.js";
 
 export type Autonomy = "mention" | "channels" | "all";
 
@@ -14,6 +15,8 @@ export interface GuildConfig {
   persona: string;
   /** Casual attitude: swears occasionally, pushes back when messed with. */
   attitude: boolean;
+  /** M1's persistent emotional state (starts cocky, shifts with how it's treated). */
+  mood: MoodState;
   autonomy: Autonomy;
   access: Access;
   autoChannels: string[];
@@ -213,11 +216,12 @@ export const DEFAULT_PERSONA = [
 ].join(" ");
 
 export function defaultGuildConfig(guildId: string): GuildConfig {
-  const now = new Date().toISOString();
+  const now = new Date();
   return {
     guildId,
     persona: DEFAULT_PERSONA,
     attitude: true,
+    mood: defaultMood(now),
     autonomy: "mention",
     access: "everyone",
     accessMigrated: true,
@@ -230,8 +234,8 @@ export function defaultGuildConfig(guildId: string): GuildConfig {
     heartbeatEnabled: true,
     heartbeatHour: 9,
     heartbeatChannelId: null,
-    createdAt: now,
-    updatedAt: now,
+    createdAt: now.toISOString(),
+    updatedAt: now.toISOString(),
   };
 }
 

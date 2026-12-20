@@ -122,6 +122,7 @@ export async function runHeartbeat(runtime: Runtime, guild: Guild, opts: { manua
       mode: "heartbeat",
       attitude: config.attitude,
       botNickname: guild.members.me?.nickname ?? null,
+      mood: config.mood,
     });
 
     const started = Date.now();
