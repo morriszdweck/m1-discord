@@ -202,3 +202,227 @@ describe("rename_self tool", () => {
     expect(nickCalls).toEqual([{ nick: "Fresh Name" }]);
   });
 });
+
+function makeMemberCtx(
+  opts: {
+    isOwner?: boolean;
+    isTrusted?: boolean;
+    canRename?: boolean;
+    botCanRename?: boolean;
+    targetId?: string;
+    targetNickname?: string | null;
+    targetPosition?: number;
+    setNicknameError?: unknown;
+    cacheHasTarget?: boolean;
+  } = {},
+) {
+  const targetId = opts.targetId ?? "123456789012345678";
+  const setNickCalls: Array<{ nick: string | null; reason?: string }> = [];
+  const target: any = {
+    id: targetId,
+    user: { id: targetId, username: "sam", bot: false },
+    nickname: opts.targetNickname === undefined ? "old nick" : opts.targetNickname,
+    roles: { highest: { position: opts.targetPosition ?? 2 } },
+    setNickname: async (nick: string | null, reason?: string) => {
+      setNickCalls.push({ nick, reason });
+      if (opts.setNicknameError) throw opts.setNicknameError;
+      target.nickname = nick;
+      return target;
+    },
+  };
+  const me = {
+    id: "bot-1",
+    roles: { highest: { position: 5 } },
+    permissions: {
+      has: (bit: bigint) => (opts.botCanRename ?? true) || bit !== PermissionFlagsBits.ManageNicknames,
+    },
+    setNickname: async () => me,
+  };
+  const actorPerms = new Set<bigint>();
+  if (opts.canRename ?? true) actorPerms.add(PermissionFlagsBits.ManageNicknames);
+  const cache = new Map<string, any>();
+  if (opts.cacheHasTarget ?? true) cache.set(targetId, target);
+  const ctx = {
+    client: { user: { id: "bot-1", username: "M1", setUsername: async () => null } },
+    guild: {
+      id: "g1",
+      name: "Test Server",
+      ownerId: "guild-owner-1",
+      members: {
+        me,
+        cache,
+        fetch: async (id: string) => {
+          if (id === targetId) return target;
+          throw new Error("unknown member");
+        },
+      },
+      channels: { cache: new Map() },
+      roles: { cache: new Map() },
+    },
+    guildId: "g1",
+    channel: { id: "c1" },
+    channelId: "c1",
+    member: { id: "staff-1", permissions: { has: (bit: bigint) => actorPerms.has(bit) } },
+    userId: "staff-1",
+    userName: "alice",
+    isOwner: opts.isOwner ?? false,
+    isTrusted: opts.isTrusted ?? true,
+    config: defaultGuildConfig("g1"),
+    store: {} as never,
+    dmThrottle: {} as never,
+    logger: quiet as never,
+    requestId: "r-test",
+    addPending: async () => {
+      throw new Error("not expected");
+    },
+  } as unknown as ToolContext;
+  return { ctx, target, setNickCalls, targetId };
+}
+
+describe("rename_member tool", () => {
+  test("is exposed to staff runs and hidden from read-only runs", async () => {
+    const { toolSpecs } = await import("../src/discord/tools/index.js");
+    expect(toolSpecs(false).map((t) => t.function.name)).toContain("rename_member");
+    expect(toolSpecs(true).map((t) => t.function.name)).not.toContain("rename_member");
+  });
+
+  test("staff with Manage Nicknames can rename another member by mention", async () => {
+    const { ctx, targetId, setNickCalls } = makeMemberCtx();
+    const res = (await runTool(ctx, "rename_member", { member: `<@${targetId}>`, name: "  Sammy  " })).result;
+    expect(res.ok).toBe(true);
+    expect(res.data).toMatchObject({
+      renamed: true,
+      member: "sam",
+      member_id: targetId,
+      nickname: "Sammy",
+      previous_nickname: "old nick",
+    });
+    expect(setNickCalls).toEqual([{ nick: "Sammy", reason: "Renamed by alice via M1" }]);
+  });
+
+  test("finds members by numeric id even when the cache is cold", async () => {
+    const { ctx, targetId, setNickCalls } = makeMemberCtx({ cacheHasTarget: false });
+    const res = (await runTool(ctx, "rename_member", { member: targetId, name: "Cold Cache Sam" })).result;
+    expect(res.ok).toBe(true);
+    expect(setNickCalls.map((c) => c.nick)).toEqual(["Cold Cache Sam"]);
+  });
+
+  test("omitting name or passing an empty string clears the nickname", async () => {
+    const first = makeMemberCtx();
+    const cleared = (await runTool(first.ctx, "rename_member", { member: first.targetId })).result;
+    expect(cleared.ok).toBe(true);
+    expect(cleared.data).toMatchObject({
+      renamed: true,
+      member: "sam",
+      nickname: null,
+      previous_nickname: "old nick",
+    });
+    if (cleared.ok) expect((cleared.data as any).note).toContain("Nickname cleared");
+    expect(first.setNickCalls).toEqual([{ nick: null, reason: "Renamed by alice via M1" }]);
+
+    const second = makeMemberCtx();
+    const blank = (await runTool(second.ctx, "rename_member", { member: `<@${second.targetId}>`, name: "   " })).result;
+    expect(blank.ok).toBe(true);
+    expect(second.setNickCalls).toEqual([{ nick: null, reason: "Renamed by alice via M1" }]);
+  });
+
+  test("setting the nickname they already have is a harmless no-op", async () => {
+    const same = makeMemberCtx({ targetNickname: "Sammy" });
+    const res = (await runTool(same.ctx, "rename_member", { member: same.targetId, name: "Sammy" })).result;
+    expect(res.ok).toBe(true);
+    expect(res.data).toMatchObject({ renamed: false, nickname: "Sammy" });
+    expect(same.setNickCalls).toHaveLength(0);
+
+    const alreadyClear = makeMemberCtx({ targetNickname: null });
+    const none = (await runTool(alreadyClear.ctx, "rename_member", { member: alreadyClear.targetId })).result;
+    expect(none.ok).toBe(true);
+    expect(none.data).toMatchObject({ renamed: false, nickname: null });
+    expect(alreadyClear.setNickCalls).toHaveLength(0);
+  });
+
+  test("validates the nickname", async () => {
+    const { ctx, targetId, setNickCalls } = makeMemberCtx();
+    const tooLong = (await runTool(ctx, "rename_member", { member: targetId, name: "x".repeat(33) })).result;
+    expect(tooLong.ok).toBe(false);
+    if (!tooLong.ok) expect(tooLong.error).toMatch(/Invalid arguments/);
+
+    const everyone = (await runTool(ctx, "rename_member", { member: targetId, name: "Sam @everyone" })).result;
+    expect(everyone.ok).toBe(false);
+    if (!everyone.ok) expect(everyone.error).toContain("@everyone");
+
+    const here = (await runTool(ctx, "rename_member", { member: targetId, name: "sam @here" })).result;
+    expect(here.ok).toBe(false);
+    expect(setNickCalls).toHaveLength(0);
+  });
+
+  test("regular members cannot use it, and both actor and bot need Manage Nicknames", async () => {
+    const regular = makeMemberCtx({ isTrusted: false, isOwner: false });
+    const denied = (await runTool(regular.ctx, "rename_member", { member: regular.targetId, name: "Sammy" })).result;
+    expect(denied.ok).toBe(false);
+    if (!denied.ok) expect(denied.error).toMatch(/Only the owner, trusted users, or server admins/);
+    expect(regular.setNickCalls).toHaveLength(0);
+
+    const noActorPerm = makeMemberCtx({ canRename: false });
+    const actorErr = (await runTool(noActorPerm.ctx, "rename_member", { member: noActorPerm.targetId, name: "Sammy" })).result;
+    expect(actorErr.ok).toBe(false);
+    if (!actorErr.ok) expect(actorErr.error).toBe("You need the ManageNicknames permission to change nicknames.");
+
+    const noBotPerm = makeMemberCtx({ botCanRename: false });
+    const botErr = (await runTool(noBotPerm.ctx, "rename_member", { member: noBotPerm.targetId, name: "Sammy" })).result;
+    expect(botErr.ok).toBe(false);
+    if (!botErr.ok) expect(botErr.error).toBe("I need the ManageNicknames permission to change nicknames.");
+    expect(noActorPerm.setNickCalls).toHaveLength(0);
+    expect(noBotPerm.setNickCalls).toHaveLength(0);
+  });
+
+  test("can't rename the server owner, itself, or members at/above its role", async () => {
+    const owner = makeMemberCtx({ targetId: "999999999999999999" });
+    (owner.ctx.guild as any).ownerId = owner.targetId;
+    const ownerRes = (await runTool(owner.ctx, "rename_member", { member: owner.targetId, name: "Boss" })).result;
+    expect(ownerRes.ok).toBe(false);
+    if (!ownerRes.ok) expect(ownerRes.error).toContain("can't change the server owner's nickname");
+
+    const self = makeMemberCtx({ targetId: "111111111111111111" });
+    (self.ctx.client.user as any).id = self.targetId;
+    const selfRes = (await runTool(self.ctx, "rename_member", { member: self.targetId, name: "M2" })).result;
+    expect(selfRes.ok).toBe(false);
+    if (!selfRes.ok) expect(selfRes.error).toContain("use rename_self");
+
+    const equalRole = makeMemberCtx({ targetPosition: 5 });
+    const equalRes = (await runTool(equalRole.ctx, "rename_member", { member: equalRole.targetId, name: "Sammy" })).result;
+    expect(equalRes.ok).toBe(false);
+    if (!equalRes.ok) expect(equalRes.error).toContain("highest role is at or above mine");
+    expect(equalRole.setNickCalls).toHaveLength(0);
+
+    const higherRole = makeMemberCtx({ targetPosition: 9 });
+    const higherRes = (await runTool(higherRole.ctx, "rename_member", { member: higherRole.targetId, name: "Sammy" })).result;
+    expect(higherRes.ok).toBe(false);
+    expect(higherRole.setNickCalls).toHaveLength(0);
+
+    const lowerRole = makeMemberCtx({ targetPosition: 4 });
+    const lowerRes = (await runTool(lowerRole.ctx, "rename_member", { member: lowerRole.targetId, name: "Sammy" })).result;
+    expect(lowerRes.ok).toBe(true);
+    expect(lowerRole.setNickCalls.map((c) => c.nick)).toEqual(["Sammy"]);
+  });
+
+  test("read-only runs cannot rename members and Discord errors are translated", async () => {
+    const ro = makeMemberCtx({ isOwner: true });
+    const roRes = (await runTool(ro.ctx, "rename_member", { member: ro.targetId, name: "Sammy" }, { readOnly: true })).result;
+    expect(roRes.ok).toBe(false);
+    if (!roRes.ok) expect(roRes.error).toMatch(/read-only check-up/);
+    expect(ro.setNickCalls).toHaveLength(0);
+
+    const missing = makeMemberCtx({ setNicknameError: Object.assign(new Error("Missing Permissions"), { code: 50013 }) });
+    const missingRes = (await runTool(missing.ctx, "rename_member", { member: missing.targetId, name: "Sammy" })).result;
+    expect(missingRes.ok).toBe(false);
+    if (!missingRes.ok) {
+      expect(missingRes.error).toContain("Discord wouldn't let me change sam's nickname: Missing Permissions");
+      expect(missingRes.error).toMatch(/highest role is at or above mine/);
+    }
+
+    const other = makeMemberCtx({ setNicknameError: new Error("boom") });
+    const otherRes = (await runTool(other.ctx, "rename_member", { member: other.targetId, name: "Sammy" })).result;
+    expect(otherRes.ok).toBe(false);
+    if (!otherRes.ok) expect(otherRes.error).toBe("Discord wouldn't let me change sam's nickname: boom");
+  });
+});

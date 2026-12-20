@@ -200,4 +200,67 @@ export const memberTools: ToolDef[] = [
       return { member: member.user.username, moved_to: channel.name };
     },
   },
+  {
+    name: "rename_member",
+    description:
+      "Rename (change the nickname of) another server member in this server. Needs Manage Nicknames from you and from me; I can't rename the server owner or members whose highest role is at or above mine. Omit `name` (or pass an empty string) to clear their nickname so their username shows again. Use rename_self to rename me.",
+    schema: objectSchema(
+      {
+        member: STR("Member id, username, or @mention."),
+        name: STR("New nickname, 1–32 characters. Omit or pass an empty string to reset/remove their nickname.", { maxLength: 32 }),
+      },
+      ["member"],
+    ),
+    write: true,
+    requires: PermissionFlagsBits.ManageNicknames,
+    execute: async (ctx, args) => {
+      const guild = requireGuild(ctx);
+      const member = await resolveMember(guild, String(args.member));
+      if (member.id === ctx.client.user.id) throw new ToolError("That's me — use rename_self to rename me.");
+      if (member.id === guild.ownerId) throw new ToolError("I can't change the server owner's nickname.");
+      ensureBotPermissions(guild, null, [PermissionFlagsBits.ManageNicknames], "change nicknames");
+      ensureActorPermissions(ctx, null, [PermissionFlagsBits.ManageNicknames], "change nicknames");
+      const me = guild.members.me;
+      if (me && member.roles.highest.position >= me.roles.highest.position) {
+        throw new ToolError(`I can't rename ${member.user.username}: their highest role is at or above mine.`);
+      }
+
+      const raw = args.name === undefined ? "" : String(args.name).trim();
+      const next = raw.length === 0 ? null : raw;
+      if (next !== null && /@everyone|@here/i.test(next)) {
+        throw new ToolError("I can't put @everyone or @here in a nickname.");
+      }
+      const previous = member.nickname ?? null;
+      if (previous === next) {
+        return {
+          renamed: false,
+          member: member.user.username,
+          member_id: member.id,
+          nickname: next,
+          note: next === null ? "They already have no nickname." : "They already have that nickname.",
+        };
+      }
+      try {
+        await member.setNickname(next, `Renamed by ${ctx.userName} via M1`);
+      } catch (err) {
+        const e = err as { code?: number; message?: string };
+        if (e?.code === 50013) {
+          throw new ToolError(
+            `Discord wouldn't let me change ${member.user.username}'s nickname: Missing Permissions. I can't rename the server owner or members whose highest role is at or above mine.`,
+          );
+        }
+        throw new ToolError(
+          `Discord wouldn't let me change ${member.user.username}'s nickname: ${(e?.message ?? String(err)).slice(0, 160)}`,
+        );
+      }
+      return {
+        renamed: true,
+        member: member.user.username,
+        member_id: member.id,
+        nickname: next,
+        previous_nickname: previous,
+        note: next === null ? "Nickname cleared — their username shows again." : "Nickname updated in this server.",
+      };
+    },
+  },
 ];
