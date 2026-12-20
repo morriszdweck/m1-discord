@@ -1,5 +1,13 @@
 import { describe, expect, test } from "bun:test";
-import { chunkMessage, describeAction, formatDuration, sanitizeOutgoing, shorten } from "../src/text.js";
+import {
+  chunkMessage,
+  describeAction,
+  formatDuration,
+  sanitizeOutgoing,
+  shorten,
+  toWellFormed,
+  truncate,
+} from "../src/text.js";
 import { redact } from "../src/logger.js";
 
 describe("chunkMessage", () => {
@@ -39,6 +47,23 @@ describe("outgoing sanitisation", () => {
 describe("misc text helpers", () => {
   test("shorten trims and adds an ellipsis", () => {
     expect(shorten("hello   world", 8)).toBe("hello w…");
+  });
+
+  test("toWellFormed repairs lone surrogates and keeps real emoji intact", () => {
+    expect(toWellFormed("hi\ud83cthere")).toBe("hi\ufffdthere");
+    expect(toWellFormed("hi\ude00there")).toBe("hi\ufffdthere");
+    expect(toWellFormed("ok 😀 and \ud83d")).toBe("ok 😀 and \ufffd");
+    expect(toWellFormed("clean 😀")).toBe("clean 😀");
+  });
+
+  test("shorten and truncate never cut a surrogate pair in half", () => {
+    // indices: a b c [high low] d e f -> a cut at 4 would split the emoji.
+    expect(shorten("abc😀def", 5)).toBe("abc…");
+    expect(shorten("abc😀def", 6)).toBe("abc😀…");
+    expect(truncate("abc😀def", 5)).toBe("abc…");
+    expect(truncate("abc😀def", 6)).toBe("abc😀…");
+    expect(shorten("hi\ud83cthere", 50)).toBe("hi\ufffdthere");
+    expect(toWellFormed(truncate("x\ud83c" + "y".repeat(20), 10))).toBe(truncate("x\ud83c" + "y".repeat(20), 10));
   });
 
   test("describeAction renders a compact signature", () => {

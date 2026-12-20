@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { Logger } from "../logger.js";
+import { toWellFormed } from "../text.js";
 import { LlmError } from "./types.js";
 import type { Llm, LlmMessage, LlmRequest, LlmResponse, LlmUsage, ToolCall, ToolSpec } from "./types.js";
 
@@ -159,7 +160,9 @@ export class GoClient implements Llm {
           "user-agent": "discord-agent/1.0 (+personal-use)",
           "x-opencode-session": sessionId,
         },
-        body: JSON.stringify(body),
+        // Replace lone surrogates (e.g. emoji cut by prompt shortening): strict upstream JSON
+        // parsers (Muse Ember) reject them with "unexpected end of hex escape".
+        body: JSON.stringify(body, (_key, value) => (typeof value === "string" ? toWellFormed(value) : value)),
         signal,
       });
     } catch (err) {

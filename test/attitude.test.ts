@@ -6,7 +6,7 @@ import { ApplicationCommandOptionType } from "discord.js";
 import { buildSystemPrompt, type PromptInput } from "../src/agent/prompt.js";
 import { createLogger } from "../src/logger.js";
 import { Store } from "../src/store.js";
-import { sanitizeOutgoing } from "../src/text.js";
+import { sanitizeOutgoing, toWellFormed } from "../src/text.js";
 
 const quiet = createLogger("error");
 const dirs: string[] = [];
@@ -114,6 +114,20 @@ describe("attitude prompt", () => {
     expect(prompt).toContain("You feel pretty cocky right now");
     expect(prompt).not.toContain("\u2014");
     expect(prompt).not.toContain("Your server nickname here is currently");
+  });
+
+  test("prompt stays well-formed when notes or transcript are cut near an emoji", () => {
+    const noteText = "n".repeat(218) + "😀" + "tail";
+    const messageText = "m".repeat(278) + "😀" + "tail";
+    const prompt = buildSystemPrompt({
+      ...base,
+      notes: [{ id: "n1", scope: "guild", text: noteText, authorId: "u1", createdAt: new Date().toISOString() }],
+      transcript: [{ authorId: "u1", authorName: "alice", content: messageText, at: new Date().toISOString() }],
+    });
+    expect(toWellFormed(prompt)).toBe(prompt);
+    expect(prompt).toContain("n".repeat(218) + "…");
+    expect(prompt).toContain("m".repeat(278) + "…");
+    expect(prompt).not.toContain("\ud83c");
   });
 
   test("can be switched off per server; style rules (concise, no em dashes) stay", () => {

@@ -1,6 +1,6 @@
 import type { GuildConfig, Note, StoredMessage } from "../store.js";
 import { decayMood, displayNickname, isFedUpWith, type MoodKind, type MoodState } from "../mood.js";
-import { shorten } from "../text.js";
+import { shorten, toWellFormed } from "../text.js";
 
 export interface PromptInput {
   botName: string;
@@ -165,7 +165,7 @@ export function buildSystemPrompt(input: PromptInput): string {
   const perms = input.botPermissions.length > 0 ? input.botPermissions.join(", ") : "none";
   const attitude = input.attitude !== false;
 
-  return [
+  return toWellFormed([
     `You are ${input.botName} (id ${input.botId}), an always-on Discord agent.`,
     `Server: ${input.guildName}. Channel: #${input.channelName}. Current time (UTC): ${now.toISOString()}.`,
     input.mode === "heartbeat"
@@ -195,7 +195,7 @@ export function buildSystemPrompt(input: PromptInput): string {
     "",
     "RECENT CHANNEL MESSAGES (oldest first)",
     transcriptBlock(input.transcript),
-  ].join("\n");
+  ].join("\n"));
 }
 
 export interface GuildSnapshot {

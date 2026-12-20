@@ -1,6 +1,56 @@
+/**
+ * Ensures a string is well-formed UTF-16: lone surrogates (e.g. an emoji split by truncation)
+ * are replaced with U+FFFD. Strict JSON parsers upstream reject lone surrogate escapes.
+ */
+export function toWellFormed(text: string): string {
+  let changed = false;
+  for (let i = 0; i < text.length; i++) {
+    const code = text.charCodeAt(i);
+    if (code >= 0xd800 && code <= 0xdbff) {
+      const next = text.charCodeAt(i + 1);
+      if (next >= 0xdc00 && next <= 0xdfff) i += 1;
+      else {
+        changed = true;
+        break;
+      }
+    } else if (code >= 0xdc00 && code <= 0xdfff) {
+      changed = true;
+      break;
+    }
+  }
+  if (!changed) return text;
+  let out = "";
+  for (let i = 0; i < text.length; i++) {
+    const code = text.charCodeAt(i);
+    if (code >= 0xd800 && code <= 0xdbff) {
+      const next = text.charCodeAt(i + 1);
+      if (next >= 0xdc00 && next <= 0xdfff) {
+        out += text[i]! + text[i + 1]!;
+        i += 1;
+      } else out += "\ufffd";
+    } else if (code >= 0xdc00 && code <= 0xdfff) {
+      out += "\ufffd";
+    } else {
+      out += text[i]!;
+    }
+  }
+  return out;
+}
+
+/** Safe prefix of a well-formed string, never cutting a surrogate pair in half. */
+function safeSlice(text: string, end: number): string {
+  const cut = Math.max(0, Math.min(text.length, end));
+  if (cut === 0 || cut === text.length) return text.slice(0, cut);
+  const prev = text.charCodeAt(cut - 1);
+  const at = text.charCodeAt(cut);
+  if (prev >= 0xd800 && prev <= 0xdbff && at >= 0xdc00 && at <= 0xdfff) return text.slice(0, cut - 1);
+  return text.slice(0, cut);
+}
+
 export function truncate(text: string, max: number): string {
-  if (text.length <= max) return text;
-  return `${text.slice(0, Math.max(0, max - 1))}…`;
+  const clean = toWellFormed(text);
+  if (clean.length <= max) return clean;
+  return `${safeSlice(clean, Math.max(0, max - 1))}…`;
 }
 
 /** Discord caps a single message at 2000 characters; split on natural boundaries. */
@@ -29,7 +79,7 @@ export function chunkMessage(content: string, limit = 1_900): string[] {
 
 /** Neutralises @everyone / @here and strips raw tool-call markup that some providers leak into text. */
 export function sanitizeOutgoing(content: string): string {
-  let out = content;
+  let out = toWellFormed(content);
   // DeepSeek can occasionally emit its tool-call template (<｜DSML｜ invoke …>) as plain text instead of
   // structured tool calls. Never post that garbage: cut from the first markup tag and fall back to a note.
   if (out.includes("｜DSML｜") || out.includes("<｜")) {
@@ -50,8 +100,9 @@ export function sanitizeOutgoing(content: string): string {
 }
 
 export function shorten(text: string, max = 120): string {
-  const oneLine = text.replace(/\s+/g, " ").trim();
-  return oneLine.length > max ? `${oneLine.slice(0, max - 1)}…` : oneLine;
+  const oneLine = toWellFormed(text).replace(/\s+/g, " ").trim();
+  if (oneLine.length <= max) return oneLine;
+  return `${safeSlice(oneLine, Math.max(0, max - 1))}…`;
 }
 
 export function formatDuration(ms: number): string {

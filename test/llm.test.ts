@@ -121,6 +121,33 @@ describe("GoClient", () => {
     expect(calls[1]?.body?.reasoning_effort).toBeUndefined();
   });
 
+  test("normalizes lone surrogates before JSON encoding so strict upstream parsers accept the body", async () => {
+    let raw = "";
+    const fetchImpl = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input).endsWith("/models")) return json({ data: [{ id: "muse-ember-1.1" }] });
+      raw = String(init?.body ?? "");
+      return json({ model: "muse-ember-1.1", choices: [{ finish_reason: "stop", message: { content: "ok" } }] });
+    }) as typeof fetch;
+    const client = new GoClient({
+      apiKey: "k",
+      baseUrl: BASE,
+      model: "muse-ember-1.1",
+      reasoningEffort: "xhigh",
+      logger: quiet,
+      fetchImpl,
+    });
+    const res = await client.chat({ messages: [{ role: "user", content: "cut emoji \ud83c and full 😀" }] });
+    expect(res.content).toBe("ok");
+    // A lone high surrogate used to be emitted as an escaped \ud83c, which strict parsers reject.
+    expect(raw).not.toContain("\\ud83c");
+    expect(raw).toContain("\ufffd");
+    expect(raw).toContain("😀");
+    const sent = JSON.parse(raw);
+    expect(sent.messages[0].content).toBe("cut emoji \ufffd and full 😀");
+    expect(sent.model).toBe("muse-ember-1.1");
+    expect(sent.reasoning_effort).toBe("xhigh");
+  });
+
   test("errors on malformed responses instead of throwing a type error", async () => {
     const { client } = makeClient(() => json({ nope: true }));
     await expect(client.chat({ messages: [{ role: "user", content: "hi" }] })).rejects.toThrow(/no choices/);
