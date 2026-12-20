@@ -13,7 +13,7 @@ permissions and M1's own judgment about what looks harmful or reckless.
 >
 > **Live status:** M1's Discord presence shows what it is doing right now — `Watching over N servers` when idle, `Watching #general` / `Watching the morning task` / `Watching the daily check-up` while working (`+N more` when runs overlap). Status labels stay general — no server names. `/agent status` shows the same under *Doing right now*.
 
-- **Brain:** DeepSeek V4.1 Flash (`deepseek-v4.1-flash`, thinking effort `high`) through OpenCode Go.
+- **Brain:** Muse Ember 1.1 (`muse-ember-1.1`, reasoning effort `xhigh`) through OpenCode Go.
 - **Runtime:** Bun + TypeScript + discord.js v14. No database server, no build step, no native deps — runs on a Raspberry Pi.
 - **Persistence:** JSON files under `data/` (atomic writes, auto-flushed) so memory and settings survive restarts.
 
@@ -54,8 +54,8 @@ bun run start          # starts M1 (reads .env)
 | `ALLOWED_GUILD_IDS` | Optional comma-separated guild IDs M1 may operate in. Empty = every server it is in. |
 | `OPENCODE_API_KEY` | **Your own** API key (OpenCode Go, or whatever your `OPENCODE_BASE_URL` endpoint expects). Never commit `.env`. |
 | `OPENCODE_BASE_URL` | Default `https://opencode.ai/inference/go/openai/v1` (OpenCode Go's OpenAI-compatible endpoint). |
-| `OPENCODE_MODEL` | Default `deepseek-v4.1-flash`. |
-| `OPENCODE_REASONING_EFFORT` | `high` by default; use `off` to omit the field. |
+| `OPENCODE_MODEL` | Default `muse-ember-1.1` (Muse Ember 1.1). |
+| `OPENCODE_REASONING_EFFORT` | `xhigh` by default (Muse Ember 1.1 supports `minimal` / `low` / `medium` / `high` / `xhigh` / `max`); use `off` to omit the field. |
 | `DATA_DIR` | Where JSON state lives (default `./data`). |
 | `LOG_LEVEL` | `debug` \| `info` \| `warn` \| `error`. |
 | `HEALTH_HOST` / `HEALTH_PORT` | Health endpoint (default `127.0.0.1:8790`). `GET /health` returns JSON. |
