@@ -38,9 +38,12 @@ export function sanitizeOutgoing(content: string): string {
   }
   out = out.replace(/<\/?｜[^>]*>/g, "");
   if (!out.trim() && (content.includes("｜DSML｜") || content.includes("<｜"))) {
-    out = "My response came back garbled — please try that again, or rephrase it.";
+    out = "My response came back garbled. Please try that again, or rephrase it.";
   }
   return out
+    // M1 does not use em dashes; swap any that slip through for plain punctuation.
+    .replace(/\s*\u2014\s*/g, ", ")
+    .replace(/(?:,\s*){2,}/g, ", ")
     .replace(/@everyone/gi, "@\u200beveryone")
     .replace(/@here/gi, "@\u200bhere")
     .replace(/\u0000/g, "");

@@ -145,7 +145,7 @@ export async function buildToolContext(runtime: Runtime, inv: Invocation): Promi
 }
 
 function formatToolResult(result: Record<string, unknown>): string {
-  if (result.ok) return `Done — ${truncate(JSON.stringify(result.data), 900)}`;
+  if (result.ok) return `Done: ${truncate(JSON.stringify(result.data), 900)}`;
   if (result.confirmation_required) return String(result.note ?? "Confirmation required.");
   return `Couldn't do it: ${String(result.error ?? "unknown error")}`;
 }
@@ -284,6 +284,8 @@ export async function runAgentTurn(runtime: Runtime, inv: Invocation, prompt: st
     notes,
     transcript: stableTranscript,
     botPermissions: inv.guild?.members.me?.permissions.toArray() ?? [],
+    attitude: inv.config.attitude,
+    botNickname: inv.guild?.members.me?.nickname ?? null,
   });
 
   // Keep the status general (no server names): "Watching #web-chat", "Watching your DMs".
@@ -429,7 +431,7 @@ async function handleMessage(runtime: Runtime, message: Message): Promise<void> 
       });
 
       if (result.pending.length > 0) {
-        const lines = result.pending.map((p) => `• ${shorten(p.summary, 140)} — \`${p.id}\``);
+        const lines = result.pending.map((p) => `• ${shorten(p.summary, 140)} (id \`${p.id}\`)`);
         await replyToMessage(
           runtime,
           message,
@@ -458,7 +460,7 @@ async function handleMessage(runtime: Runtime, message: Message): Promise<void> 
       });
       const raw = (err as Error).message;
       const reason = /401|403|Entitlement/i.test(raw)
-        ? "my inference key was rejected — the owner needs to check the OpenCode Go key."
+        ? "my inference key was rejected. The owner needs to check the OpenCode Go key."
         : shorten(raw, 200);
       await replyToMessage(runtime, message, `I hit an error: ${reason}`, inv.channel);
     } finally {

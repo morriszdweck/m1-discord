@@ -73,6 +73,8 @@ export async function runScheduledTask(
       notes,
       transcript,
       botPermissions: guild.members.me?.permissions.toArray() ?? [],
+      attitude: config.attitude,
+      botNickname: guild.members.me?.nickname ?? null,
     });
     const user = [
       `[SCHEDULED TASK — "${task.name}" — ${formatLocal(new Date())} (${task.scheduleText})]`,

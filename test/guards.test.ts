@@ -280,6 +280,7 @@ describe("access defaults, server admins, and owner approval", () => {
     expect(cfg.allowMembersAdmin).toBe(true);
     expect(cfg.autoApproveDestructive).toBe(true);
     expect(cfg.approvalsMigrated).toBe(true);
+    expect(cfg.attitude).toBe(true);
     expect(cfg.heartbeatEnabled).toBe(true);
     expect(cfg.heartbeatHour).toBe(9);
     expect(cfg.heartbeatChannelId).toBeNull();

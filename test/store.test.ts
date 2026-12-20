@@ -26,6 +26,7 @@ describe("Store", () => {
     expect(cfg.allowMembersAdmin).toBe(true);
     expect(cfg.heartbeatEnabled).toBe(true);
     expect(cfg.autonomy).toBe("mention");
+    expect(cfg.attitude).toBe(true);
     expect(cfg.persona).toBe(DEFAULT_PERSONA);
     expect(cfg.persona).toContain("M1");
     expect(cfg.autoApproveDestructive).toBe(true);

@@ -153,7 +153,7 @@ export function compactOldToolResults(messages: LlmMessage[]): void {
     if (m.role !== "tool") continue;
     kept += 1;
     if (kept > KEEP_RECENT_TOOL_RESULTS && typeof m.content === "string" && m.content.length > OLD_TOOL_RESULT_CHARS) {
-      m.content = `${m.content.slice(0, OLD_TOOL_RESULT_CHARS)}…[trimmed to save tokens — call the tool again if you need this data]`;
+      m.content = `${m.content.slice(0, OLD_TOOL_RESULT_CHARS)}…[trimmed to save tokens; call the tool again if you need this data]`;
     }
   }
 }
@@ -264,12 +264,12 @@ export async function runTurn(options: RunTurnOptions): Promise<TurnResult> {
         messages.push({
           role: "user",
           content:
-            "You returned an empty message. Reply to the user now — if the task is not finished, keep calling tools until it is, then summarise the result.",
+            "You returned an empty message. Reply to the user now. If the task is not finished, keep calling tools until it is, then summarise the result.",
         });
         continue;
       }
       return {
-        text: text.trim() || "I'm here — what do you need?",
+        text: text.trim() || "I'm here. What do you need?",
         steps,
         toolCalls: toolCallCount,
         pending,

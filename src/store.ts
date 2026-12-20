@@ -12,6 +12,8 @@ export interface GuildConfig {
   guildId: string;
   /** Owner-authored role/instructions for the bot in this guild. */
   persona: string;
+  /** Casual attitude: swears occasionally, pushes back when messed with. */
+  attitude: boolean;
   autonomy: Autonomy;
   access: Access;
   autoChannels: string[];
@@ -215,6 +217,7 @@ export function defaultGuildConfig(guildId: string): GuildConfig {
   return {
     guildId,
     persona: DEFAULT_PERSONA,
+    attitude: true,
     autonomy: "mention",
     access: "everyone",
     accessMigrated: true,

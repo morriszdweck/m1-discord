@@ -3,10 +3,11 @@ import { BOOL, INT, STR, objectSchema } from "../../agent/schema.js";
 import { canActorView, ensureActorPermissions, ensureBotPermissions, requireGuild } from "../guards.js";
 import { resolveChannel } from "../resolve.js";
 import { chunkMessage, shorten } from "../../text.js";
+import { pollSummary } from "../../polls.js";
 import { ToolError, type ToolContext, type ToolDef } from "./types.js";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
-function textChannel(ctx: ToolContext, ref?: string): any {
+export function textChannel(ctx: ToolContext, ref?: string): any {
   if (!ref && !ctx.guild) {
     if (!ctx.channel.isTextBased()) throw new ToolError("This channel cannot hold messages.");
     return ctx.channel as any;
@@ -17,7 +18,7 @@ function textChannel(ctx: ToolContext, ref?: string): any {
   return channel as any;
 }
 
-async function fetchMessage(channel: any, id: string): Promise<Message> {
+export async function fetchMessage(channel: any, id: string): Promise<Message> {
   try {
     return await channel.messages.fetch(id);
   } catch {
@@ -58,6 +59,7 @@ export const messageTools: ToolDef[] = [
           created_at: m.createdAt.toISOString(),
           attachments: m.attachments.size,
           pinned: m.pinned,
+          ...(m.poll ? { poll: pollSummary(m.poll) } : {}),
         }));
       return { channel: channel.name ?? "DM", count: messages.length, messages };
     },

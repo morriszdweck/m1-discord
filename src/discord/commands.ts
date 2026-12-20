@@ -34,6 +34,14 @@ const agentCommand = new SlashCommandBuilder()
   )
   .addSubcommand((s) =>
     s
+      .setName("attitude")
+      .setDescription("Casual attitude: swears a bit and pushes back when messed with (default: on) (owner)")
+      .addBooleanOption((o) =>
+        o.setName("enabled").setDescription("true = attitude on; false = plain professional tone. Omit to view."),
+      ),
+  )
+  .addSubcommand((s) =>
+    s
       .setName("autonomy")
       .setDescription("When M1 replies in this server (owner)")
       .addStringOption((o) =>
@@ -245,12 +253,14 @@ function helpText(botName: string): string {
     "• `@M1 write the server rules in #rules and pin them`",
     "• `@M1 remember that event promos go in #events`",
     "• `@M1 look up the latest ...` or `@M1 what does https://... say?` → I can search the web and read pages, then cite the link.",
+    "• `@M1 start a poll: Pizza or Sushi?` / `@M1 vote on the poll above` → native Discord polls (create_poll); my vote posts as a reply to the poll since Discord doesn't let bots vote officially.",
     "**Always-on:** every day I wake up on my own, do a read-only check-up of the server and post a short report. `/agent heartbeat` views or changes the time/channel; `run_now:true` runs one now.",
     "**Scheduled tasks:** just ask me in chat — \"every hour, continue the archive batch in #general\" or \"post a good-morning message daily at 09:00\" — or use `/agent task action:add name:morning when:\"daily 09:00\" prompt:\"…\"`. Also supports `every 30m`, `weekdays 08:30`, `weekly mon 10:00`, `in 2h`, `once 2026-12-16 18:00`. `/agent task action:list` shows them.",
     "**Watchers:** ask me in chat (\"watch for 'refund' and alert #staff\", \"alert me when a channel is renamed or its topic changes\", \"check channel names and statuses every 30m\") or use `/agent watch action:add` — `type:keyword` (match:\"refund,chargeback\"), `type:unanswered` (minutes:60), `type:join`, `type:channel` (changes:renamed,topic,slowmode,nsfw,locked,category,created,deleted) or `type:check` (every_minutes:15: M1 inspects the server and only posts if something needs attention). `/agent watch action:list` shows them; `action:run name:…` tests one now.",
     "**Member DMs:** staff can ask me to `send_dm` to one member at a time, or use `/agent dm member:@sam message:\"…\"`. Cooldowns are enforced: each person can only be DM'd once per cooldown window (bot-wide), and each requester has an hourly cap.",
+    "**Attitude:** on by default. I talk casually, swear a little sometimes, and push back if someone messes with me or my nickname. I drop it for serious stuff and still follow every rule and permission. `/agent attitude enabled:false` turns it off for this server.",
     "**Stop:** `/agent stop` — or just say `stop` (mention me, or reply to my message) — aborts whatever I'm doing in this server: chat turns, scheduled tasks, watchers, the heartbeat. Staff only.",
-    "**Owner commands:** `/agent persona`, `/agent autonomy`, `/agent access`, `/agent channel`, `/agent trust`, `/agent autoapprove`, `/agent memberadmin`, `/agent heartbeat`, `/agent task`, `/agent watch`, `/agent stop`, `/agent pause`, `/agent resume`, `/agent reset`, `/agent usage`.",
+    "**Owner commands:** `/agent persona`, `/agent attitude`, `/agent autonomy`, `/agent access`, `/agent channel`, `/agent trust`, `/agent autoapprove`, `/agent memberadmin`, `/agent heartbeat`, `/agent task`, `/agent watch`, `/agent stop`, `/agent pause`, `/agent resume`, `/agent reset`, `/agent usage`.",
     "**Permissions:** anyone can talk to me and gets an answer, but I only see what they can see in Discord. The owner, trusted users (`/agent trust`), and server admins (Manage Server / Administrator) can have me make changes — always limited by their own Discord permissions.",
     "**Destructive actions** (delete, kick, ban, purge, rename…) run directly for admins, trusted users, and you — no approval prompt, just their Discord permissions. I still refuse or push back on anything that looks harmful or reckless. Want yes/no prompts back? `/agent autoapprove enabled:false`.",
   ].join("\n");
@@ -310,7 +320,7 @@ async function handleAgent(runtime: Runtime, interaction: ChatInputCommandIntera
     ];
     if (config) {
       lines.push(
-        `This server: autonomy \`${config.autonomy}\` · access \`${config.access ?? "everyone"}\` · paused \`${config.paused}\` · auto-approve \`${config.autoApproveDestructive}\` · auto channels ${config.autoChannels.length}`,
+        `This server: autonomy \`${config.autonomy}\` · access \`${config.access ?? "everyone"}\` · attitude \`${config.attitude ? "on" : "off"}\` · paused \`${config.paused}\` · auto-approve \`${config.autoApproveDestructive}\` · auto channels ${config.autoChannels.length}`,
         `Heartbeat: ${config.heartbeatEnabled ? "on" : "off"} at ${String(config.heartbeatHour).padStart(2, "0")}:00 · last run ${config.lastHeartbeatDate ?? "never"} · channel ${config.heartbeatChannelId ? `<#${config.heartbeatChannelId}>` : "auto"}`,
         `Persona: ${shorten(config.persona, 200)}`,
       );
@@ -433,6 +443,27 @@ async function handleAgent(runtime: Runtime, interaction: ChatInputCommandIntera
       const updated = await runtime.store.patchConfig(guildId, { persona: text.trim() });
       runtime.logger.info("persona updated", { guildId, by: interaction.user.username });
       await ephemeral(interaction, `Persona updated. M1 will follow this in this server:\n${shorten(updated.persona, 800)}`);
+      return;
+    }
+    case "attitude": {
+      const enabled = interaction.options.getBoolean("enabled");
+      if (enabled === null) {
+        await ephemeral(
+          interaction,
+          config.attitude
+            ? "Attitude is ON in this server: casual tone, the odd curse, pushes back when someone messes with M1 or its nickname. Dropped for serious stuff; never breaks the rules. Turn it off with `/agent attitude enabled:false`."
+            : "Attitude is off in this server: plain, neutral tone. Turn it on with `/agent attitude enabled:true`.",
+        );
+        return;
+      }
+      await runtime.store.patchConfig(guildId, { attitude: enabled });
+      runtime.logger.info("attitude updated", { guildId, by: interaction.user.username, enabled });
+      await ephemeral(
+        interaction,
+        enabled
+          ? "Attitude ON: casual tone, occasional cursing, pushes back if someone messes with it or its nickname. Still drops it for serious stuff and never breaks the rules."
+          : "Attitude off: plain, neutral tone from now on.",
+      );
       return;
     }
     case "autonomy": {

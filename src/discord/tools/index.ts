@@ -6,6 +6,7 @@ import { guildTools } from "./guild.js";
 import { memberTools } from "./members.js";
 import { messageTools } from "./messages.js";
 import { noteTools } from "./notes.js";
+import { pollTools } from "./polls.js";
 import { roleTools } from "./roles.js";
 import { webTools } from "./web.js";
 import type { ToolDef } from "./types.js";
@@ -20,6 +21,7 @@ export const allTools: ToolDef[] = [
   ...automationTools,
   ...dmTools,
   ...webTools,
+  ...pollTools,
 ];
 
 const byName = new Map<string, ToolDef>();

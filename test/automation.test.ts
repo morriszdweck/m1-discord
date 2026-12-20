@@ -403,7 +403,7 @@ describe("slash command registration payload", () => {
     expect(commandBodies.map((c) => c.name)).toEqual(["agent", "ask"]);
     const agent = commandBodies.find((c) => c.name === "agent") as { options?: Array<{ name: string; options?: Array<{ name: string; description: string }> }> };
     const subs = (agent.options ?? []).map((o) => o.name);
-    for (const expected of ["status", "help", "persona", "autonomy", "access", "heartbeat", "task", "watch", "stop", "trust", "pause", "resume", "reset", "usage", "claim", "channel", "autoapprove", "memberadmin"]) {
+    for (const expected of ["status", "help", "persona", "attitude", "autonomy", "access", "heartbeat", "task", "watch", "stop", "trust", "pause", "resume", "reset", "usage", "claim", "channel", "autoapprove", "memberadmin"]) {
       expect(subs).toContain(expected);
     }
     // Discord hard limits: subcommand names <= 32 chars, descriptions <= 100 chars.

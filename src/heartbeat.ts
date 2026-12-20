@@ -120,6 +120,8 @@ export async function runHeartbeat(runtime: Runtime, guild: Guild, opts: { manua
       transcript,
       botPermissions: guild.members.me?.permissions.toArray() ?? [],
       mode: "heartbeat",
+      attitude: config.attitude,
+      botNickname: guild.members.me?.nickname ?? null,
     });
 
     const started = Date.now();
