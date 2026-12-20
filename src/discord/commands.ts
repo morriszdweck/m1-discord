@@ -244,6 +244,7 @@ function helpText(botName: string): string {
     "• `@M1 clean up the last 20 messages in #spam` (I'll ask before deleting)",
     "• `@M1 write the server rules in #rules and pin them`",
     "• `@M1 remember that event promos go in #events`",
+    "• `@M1 look up the latest ...` or `@M1 what does https://... say?` → I can search the web and read pages, then cite the link.",
     "**Always-on:** every day I wake up on my own, do a read-only check-up of the server and post a short report. `/agent heartbeat` views or changes the time/channel; `run_now:true` runs one now.",
     "**Scheduled tasks:** just ask me in chat — \"every hour, continue the archive batch in #general\" or \"post a good-morning message daily at 09:00\" — or use `/agent task action:add name:morning when:\"daily 09:00\" prompt:\"…\"`. Also supports `every 30m`, `weekdays 08:30`, `weekly mon 10:00`, `in 2h`, `once 2026-12-16 18:00`. `/agent task action:list` shows them.",
     "**Watchers:** ask me in chat (\"watch for 'refund' and alert #staff\", \"alert me when a channel is renamed or its topic changes\", \"check channel names and statuses every 30m\") or use `/agent watch action:add` — `type:keyword` (match:\"refund,chargeback\"), `type:unanswered` (minutes:60), `type:join`, `type:channel` (changes:renamed,topic,slowmode,nsfw,locked,category,created,deleted) or `type:check` (every_minutes:15: M1 inspects the server and only posts if something needs attention). `/agent watch action:list` shows them; `action:run name:…` tests one now.",

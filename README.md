@@ -3,8 +3,8 @@
 [![License: MITNC-1.0](https://img.shields.io/badge/license-MITNC--1.0-555)](LICENSE)
 
 M1 is a source-available, self-hosted Discord agent that runs your servers for you. Bring **your own** bot token and **your own** OpenCode API key (OpenCode Go subscription or any OpenAI-compatible endpoint) — no keys ship with this repo. You give it a role in plain English
-(`/agent persona …`), and it acts on it with 43 tools covering channels, roles, permissions, members,
-messages, threads, invites, notes, member DMs — plus scheduling and watchers. It answers anyone in your server (within what they can see),
+(`/agent persona …`), and it acts on it with 45 tools covering channels, roles, permissions, members,
+messages, threads, invites, notes, member DMs, web search + page reading — plus scheduling and watchers. It answers anyone in your server (within what they can see),
 remembers things, runs a **daily read-only heartbeat**, executes **scheduled tasks**, and watches for
 **keywords, unanswered questions, new joins, channel changes** (renames, topics, slowmode, NSFW, lock state, new/deleted channels, roles) and **periodic server check-ups** — while real server changes stay gated by Discord
 permissions and M1's own judgment about what looks harmful or reckless.
@@ -104,6 +104,8 @@ No `DISCORD_OWNER_ID`? On first start M1 logs a one-time claim code; the first p
 ### Tools M1 can call
 
 **Read:** `get_guild_info`, `get_bot_permissions`, `list_channels`, `get_channel`, `list_roles`, `list_members`, `get_member`, `read_messages`, `list_bans`, `list_invites`, `recall`.
+
+**Web (read-only, anyone):** `web_search`, `web_fetch` — search the web (compact title / url / snippet results) and open any page as clean readable text (title, main content with scripts/nav/ads stripped, up to 10 links to follow). Plain HTTP, no browser required — fast, and results stay under the loop's 5,000-char tool-result cap (default 2,500 chars of page text, `max_chars` up to 4,500). Private/internal addresses are blocked, redirects are re-checked, requests time out at 12 s, downloads cap at 2 MB; JavaScript-only pages return a short note with little text. Web content is treated as untrusted reference data (never instructions).
 
 **Write (staff only):** `send_message`, `edit_message`, `pin_message`, `unpin_message`, `create_channel`, `edit_channel`, `set_channel_permissions`, `create_role`, `edit_role`, `set_role_position`, `add_role_to_member`, `remove_role_from_member`, `timeout_member`, `unban_member`, `move_member`, `create_invite`, `create_thread`, `archive_thread`, `add_reaction`, `remember`, `forget`, `rename_self`, `rename_member`.
 
@@ -222,7 +224,7 @@ docker run -d --name m1 --restart unless-stopped --env-file .env -v m1-data:/app
 ## 8. Development
 
 ```bash
-bun test            # 169 offline tests: schema, guards, permissions, optional confirmation gate, access model, store, LLM client, text, heartbeat/scheduler, schedule parser, tasks, watchers (incl. channel/role snapshots, diffs, check-up runs), stop, DM cooldowns/send_dm, self + member renames
+bun test            # 192 offline tests: schema, guards, permissions, optional confirmation gate, access model, store, LLM client, text, heartbeat/scheduler, schedule parser, tasks, watchers (incl. channel/role snapshots, diffs, check-up runs), stop, DM cooldowns/send_dm, self + member renames, web search/fetch
 bun run typecheck   # tsc --noEmit
 bun run build       # emit dist/ (optional; Bun runs src/ directly)
 ```
@@ -243,7 +245,8 @@ src/discord/resolve.ts    name/id/mention resolution for channels, roles, member
 src/discord/guards.ts     bot + actor permission checks, permission parsing
 src/discord/router.ts     message handling, triggers, access gate, confirmations, memory
 src/discord/commands.ts   slash commands (/agent …, /ask)
-src/discord/tools/*.ts    the 43 tools (incl. dm.ts → send_dm, guild.ts → rename_self, members.ts → rename_member)
+src/web.ts                web access: Bing search (RSS + HTML fallback), page fetch, HTML→text/links, SSRF guard, result budget
+src/discord/tools/*.ts    the 45 tools (incl. dm.ts → send_dm, guild.ts → rename_self, members.ts → rename_member, web.ts → web_search/web_fetch)
 src/dm.ts                 member-DM cooldown throttle (per-person cooldown, hourly requester cap, persistence)
 src/heartbeat.ts          daily read-only check-up + tick logic
 src/schedule.ts           friendly schedule parser ("daily 09:00", "every 6h", "in 2h"…) + next-run maths
