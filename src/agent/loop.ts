@@ -22,6 +22,8 @@ export interface TurnResult {
   truncated: boolean;
   /** True when the run was aborted (stop requested). */
   stopped?: boolean;
+  /** True when a tool ended the turn silently (e.g. ignore_message): do not post anything. */
+  silent?: boolean;
 }
 
 /** Generous output budget: with thinking on "high", 1.8k tokens is spent before the first tool call. */
@@ -75,7 +77,7 @@ export async function runTool(
     return { result: { ok: false, error: `Invalid arguments for ${name}: ${(err as Error).message}` } };
   }
 
-  if (options.readOnly && (tool.write || tool.destructive || tool.staffOnly)) {
+  if (options.readOnly && (tool.write || tool.destructive || tool.staffOnly || tool.silent)) {
     return {
       result: {
         ok: false,
@@ -291,6 +293,7 @@ export async function runTurn(options: RunTurnOptions): Promise<TurnResult> {
         parsed = {};
       }
       logger.debug("tool call", { tool: call.function.name, guildId: ctx.guildId });
+      const tool = getTool(call.function.name);
       const outcome = await runTool(ctx, call.function.name, parsed, { readOnly: options.readOnly });
       if (signal?.aborted) return stoppedResult();
       if (outcome.pending) pending.push(outcome.pending);
@@ -300,6 +303,19 @@ export async function runTurn(options: RunTurnOptions): Promise<TurnResult> {
         name: call.function.name,
         content: truncateResult(outcome.result),
       });
+      // A silent tool (ignore_message) ends the turn right here with no reply posted.
+      if (tool?.silent && outcome.result.ok) {
+        return {
+          text: "",
+          silent: true,
+          steps,
+          toolCalls: toolCallCount,
+          pending,
+          usage,
+          ms: Date.now() - started,
+          truncated,
+        };
+      }
     }
 
     if (pending.length > 0) {

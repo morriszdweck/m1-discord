@@ -437,6 +437,17 @@ async function handleMessage(runtime: Runtime, message: Message): Promise<void> 
         return;
       }
 
+      if (result.silent) {
+        runtime.logger.info("turn silent: chose not to respond", {
+          guildId: inv.guildId,
+          channelId: inv.channelId,
+          authorId: inv.authorId,
+          steps: result.steps,
+          tools: result.toolCalls,
+        });
+        return;
+      }
+
       await replyToMessage(runtime, message, result.text, inv.channel);
       await runtime.store.appendMessage(inv.guildId, inv.channelId, {
         authorId: runtime.client.user.id,

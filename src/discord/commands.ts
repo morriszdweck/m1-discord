@@ -258,7 +258,7 @@ function helpText(botName: string): string {
     "**Scheduled tasks:** just ask me in chat — \"every hour, continue the archive batch in #general\" or \"post a good-morning message daily at 09:00\" — or use `/agent task action:add name:morning when:\"daily 09:00\" prompt:\"…\"`. Also supports `every 30m`, `weekdays 08:30`, `weekly mon 10:00`, `in 2h`, `once 2026-12-16 18:00`. `/agent task action:list` shows them.",
     "**Watchers:** ask me in chat (\"watch for 'refund' and alert #staff\", \"alert me when a channel is renamed or its topic changes\", \"check channel names and statuses every 30m\") or use `/agent watch action:add` — `type:keyword` (match:\"refund,chargeback\"), `type:unanswered` (minutes:60), `type:join`, `type:channel` (changes:renamed,topic,slowmode,nsfw,locked,category,created,deleted) or `type:check` (every_minutes:15: M1 inspects the server and only posts if something needs attention). `/agent watch action:list` shows them; `action:run name:…` tests one now.",
     "**Member DMs:** staff can ask me to `send_dm` to one member at a time, or use `/agent dm member:@sam message:\"…\"`. Cooldowns are enforced: each person can only be DM'd once per cooldown window (bot-wide), and each requester has an hourly cap.",
-    "**Attitude & moods:** on by default. I'm cocky and casual, swear a little sometimes, and push back if someone messes with me or my nickname. My mood shifts (cocky, happy, annoyed, mad, sad) based on how I'm treated and fades back to cocky over time. If someone keeps messing with me I can get mad, tell them to fuck off, and go cold on them. I drop it for serious stuff and still follow every rule and permission. `/agent attitude enabled:false` turns it off for this server.",
+    "**Attitude & moods:** on by default. I'm cocky and casual, swear a little sometimes, and push back if someone messes with me or my nickname. My mood shifts (cocky, happy, annoyed, mad, sad) based on how I'm treated and fades back to cocky over time. If someone keeps messing with me I can get mad, tell them to fuck off, or just ignore them with no reply at all. I drop it for serious stuff and still follow every rule and permission. `/agent attitude enabled:false` turns it off for this server.",
     "**Stop:** `/agent stop` — or just say `stop` (mention me, or reply to my message) — aborts whatever I'm doing in this server: chat turns, scheduled tasks, watchers, the heartbeat. Staff only.",
     "**Owner commands:** `/agent persona`, `/agent attitude`, `/agent autonomy`, `/agent access`, `/agent channel`, `/agent trust`, `/agent autoapprove`, `/agent memberadmin`, `/agent heartbeat`, `/agent task`, `/agent watch`, `/agent stop`, `/agent pause`, `/agent resume`, `/agent reset`, `/agent usage`.",
     "**Permissions:** anyone can talk to me and gets an answer, but I only see what they can see in Discord. The owner, trusted users (`/agent trust`), and server admins (Manage Server / Administrator) can have me make changes — always limited by their own Discord permissions.",
@@ -909,6 +909,18 @@ async function handleAsk(runtime: Runtime, interaction: ChatInputCommandInteract
 
     if (result.stopped) {
       await interaction.editReply({ content: "⏹ Stopped. That request is no longer running." });
+      return;
+    }
+
+    if (result.silent) {
+      runtime.logger.info("ask silent: chose not to respond", {
+        guildId: inv.guildId,
+        channelId: inv.channelId,
+        authorId: inv.authorId,
+        steps: result.steps,
+        tools: result.toolCalls,
+      });
+      await interaction.deleteReply().catch(() => undefined);
       return;
     }
 

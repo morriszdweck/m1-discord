@@ -108,7 +108,7 @@ export async function runScheduledTask(
     runtime.stats.promptTokens += result.usage.prompt;
     runtime.stats.completionTokens += result.usage.completion;
 
-    const skip = result.stopped || /^skip\b/i.test(result.text.trim());
+    const skip = result.stopped || result.silent || /^skip\b/i.test(result.text.trim());
     if (!skip) {
       await replyToChannel(runtime, channel, result.text);
       await runtime.store.appendMessage(guild.id, channel.id, {

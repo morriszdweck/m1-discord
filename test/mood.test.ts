@@ -350,11 +350,13 @@ describe("mood prompt block", () => {
     expect(toAggressor).toContain("You feel really pissed off right now");
     expect(toAggressor).toContain('tell them to "fuck off"');
     expect(toAggressor).toContain("go cold rather than arguing");
+    expect(toAggressor).toContain("call ignore_message and post nothing");
     expect(toAggressor).toContain("still help if someone is genuinely in trouble or upset");
     expect(toAggressor).not.toContain("annoyed at someone else right now");
 
     const toBystander = promptWithMood(fedUp, "u-b");
     expect(toBystander).not.toContain('tell them to "fuck off"');
+    expect(toBystander).not.toContain("call ignore_message and post nothing");
     expect(toBystander).toContain("annoyed at someone else right now");
     expect(toBystander).toContain("Don't take it out on them");
 
@@ -362,6 +364,7 @@ describe("mood prompt block", () => {
     const early = promptWithMood(madNotFedUp, "u-a");
     expect(early).toContain("You feel pretty pissed off right now");
     expect(early).not.toContain('tell them to "fuck off"');
+    expect(early).not.toContain("call ignore_message and post nothing");
   });
 
   test("mood block is hidden when the owner turns attitude off", () => {
@@ -378,6 +381,7 @@ describe("mood prompt block", () => {
     const off = promptWithMood(fedUp, "u-a", { attitude: false });
     expect(off).not.toContain("CURRENT MOOD");
     expect(off).not.toContain("fuck off");
+    expect(off).not.toContain("ignore_message");
     expect(off).not.toContain("\u2014");
   });
 });

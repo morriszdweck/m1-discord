@@ -43,6 +43,8 @@ export interface ToolDef<A = Record<string, unknown>> {
   staffOnly?: boolean;
   /** Only the bot owner may run it. */
   ownerOnly?: boolean;
+  /** Ends the turn with no reply posted (e.g. ignore_message); excluded from read-only runs. */
+  silent?: boolean;
   /** Confirmation required unless the guild enables autoApproveDestructive. */
   destructive?: boolean;
   /** Discord permissions the actor must hold (when not the owner). */

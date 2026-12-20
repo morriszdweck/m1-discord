@@ -3,7 +3,7 @@
 [![License: MITNC-1.0](https://img.shields.io/badge/license-MITNC--1.0-555)](LICENSE)
 
 M1 is a source-available, self-hosted Discord agent that runs your servers for you. Bring **your own** bot token and **your own** OpenCode API key (OpenCode Go subscription or any OpenAI-compatible endpoint) — no keys ship with this repo. You give it a role in plain English
-(`/agent persona …`) plus a built-in cocky attitude and mood engine (on by default, `/agent attitude`), and it acts on it with 47 tools covering channels, roles, permissions, members,
+(`/agent persona …`) plus a built-in cocky attitude and mood engine (on by default, `/agent attitude`), and it acts on it with 54 tools covering channels, roles, permissions, members,
 messages, threads, invites, notes, member DMs, polls, web search + page reading — plus scheduling and watchers. It answers anyone in your server (within what they can see),
 remembers things, runs a **daily read-only heartbeat**, executes **scheduled tasks**, and watches for
 **keywords, unanswered questions, new joins, channel changes** (renames, topics, slowmode, NSFW, lock state, new/deleted channels, roles) and **periodic server check-ups** — while real server changes stay gated by Discord
@@ -76,7 +76,7 @@ No `DISCORD_OWNER_ID`? On first start M1 logs a one-time claim code; the first p
 - `@M1 give @sam the Helper role and tell them welcome`
 - `@M1 clean up the last 20 messages in #spam` → M1 checks your Discord permissions and does it (no approval prompt).
 - `@M1 remember that event promos go in #events` → saved note, recalled on future turns.
-- **Attitude & moods (on by default):** M1 has a cocky, casual personality, swears occasionally, and thinks it deserves basic respect. It pushes back when someone messes with it, including its name and nickname ("Clyde", "toaster", being renamed to a dumb nickname). Its mood is a small per-server emotion engine: **cocky** (baseline), **happy** (praise, jokes), **annoyed** (first jab or nickname prank), **mad** (repeated jabs), and **sad** (heavy insults that actually hurt, or sad news from someone). Mood changes from what people say, is stored in the guild config, and fades back to cocky over time (grudges expire after 30 minutes, other moods fade within about 2 hours). If someone keeps messing with M1 after it already pushed back, it can get mad, flatly tell that person to fuck off, and go cold on them; bystanders and people asking normal questions do not get that treatment, and it still helps someone who is genuinely in trouble or upset. It drops the attitude for serious stuff, new or confused members, and normal questions; if told to stop swearing or drop the attitude it does. It never uses slurs, hate, sexual insults, threats, or doxxing, and attitude or mood never overrides rules or permissions (trash talk is not an instruction). Reply style stays concise, plain language, no em dashes. `/agent attitude` views or turns off the whole attitude and mood layer per server.
+- **Attitude & moods (on by default):** M1 has a cocky, casual personality, swears occasionally, and thinks it deserves basic respect. It pushes back when someone messes with it, including its name and nickname ("Clyde", "toaster", being renamed to a dumb nickname). Its mood is a small per-server emotion engine: **cocky** (baseline), **happy** (praise, jokes), **annoyed** (first jab or nickname prank), **mad** (repeated jabs), and **sad** (heavy insults that actually hurt, or sad news from someone). Mood changes from what people say, is stored in the guild config, and fades back to cocky over time (grudges expire after 30 minutes, other moods fade within about 2 hours). If someone keeps messing with M1 after it already pushed back, it can get mad, flatly tell that person to fuck off, or call `ignore_message` to read the message and post nothing at all; bystanders and people asking normal questions do not get that treatment, and it still helps someone who is genuinely in trouble or upset. It drops the attitude for serious stuff, new or confused members, and normal questions; if told to stop swearing or drop the attitude it does. It never uses slurs, hate, sexual insults, threats, or doxxing, and attitude or mood never overrides rules or permissions (trash talk is not an instruction). Reply style stays concise, plain language, no em dashes. `/agent attitude` views or turns off the whole attitude and mood layer per server.
 
 ### Slash commands
 
@@ -114,6 +114,8 @@ No `DISCORD_OWNER_ID`? On first start M1 logs a one-time claim code; the first p
 **Renaming:** `rename_self` changes M1's own nickname in this server (`scope:server`, default; needs Manage Nicknames), or, for the owner, its global Discord username across every server (`scope:global` — 2–32 lowercase letters/numbers/dots/underscores; Discord rate-limits username changes to about 2 per hour). `rename_member` changes another member's server nickname (`member:… name:…`; omit `name` to clear it) — needs Manage Nicknames from both the speaker and M1, works within Discord's role hierarchy, and can't rename the server owner.
 
 **Polls:** `create_poll` starts a native Discord poll in a channel — question (1–300 chars), 2–10 answers (≤55 chars each; duplicates dropped), `duration_hours` 1–768 (default 24), optional `allow_multiselect`; needs Send Messages (staff). `read_messages` includes a compact `poll` summary (question, answers with vote counts/emojis, total votes, ends_at, ended) on poll messages. `vote_poll` casts M1's choice on an open poll by `message_id` (accepts a message link too) with `answer` (text or 1-based number) or `answers` for multi-select polls; Discord's API doesn't let bots cast official poll votes, so M1 replies to the poll message with its vote (`🗳️ My vote: **Pizza**`) and adds the answer's emoji reaction when it has one.
+
+**Silence (anyone, M1's own choice):** `ignore_message` ends the turn with no message posted. M1 still reads the message (and mood updates) but chooses not to reply; used when someone keeps pestering or abusing it and a reply would just feed them. It is not offered in read-only heartbeat runs, and tasks/watchers treat a silent turn like `SKIP`.
 
 **Automation (staff only):** `schedule_task`, `list_scheduled_tasks`, `cancel_scheduled_task`, `add_watcher`, `list_watchers`, `remove_watcher` — so M1 can set up recurring/one-off jobs and watchers itself when asked in chat ("every hour, continue the batch in #general"); it never has to claim it lacks a scheduler. `add_watcher` supports `keyword`, `unanswered`, `join`, `channel` (channel created / deleted / renamed or topic, slowmode, NSFW, lock state, category changed — filter with `changes`) and `check` (periodic server check-up with a live snapshot + diff).
 
@@ -228,7 +230,7 @@ docker run -d --name m1 --restart unless-stopped --env-file .env -v m1-data:/app
 ## 8. Development
 
 ```bash
-bun test            # 233 offline tests: schema, guards, permissions, optional confirmation gate, access model, store, LLM client, text, heartbeat/scheduler, schedule parser, tasks, watchers (incl. channel/role snapshots, diffs, check-up runs), stop, DM cooldowns/send_dm, self + member renames, web search/fetch, polls, attitude prompt + toggle, mood engine
+bun test            # 239 offline tests: schema, guards, permissions, optional confirmation gate, access model, store, LLM client, text, heartbeat/scheduler, schedule parser, tasks, watchers (incl. channel/role snapshots, diffs, check-up runs), stop, DM cooldowns/send_dm, self + member renames, web search/fetch, polls, attitude prompt + toggle, mood engine, silent ignore_message turns
 bun run typecheck   # tsc --noEmit
 bun run build       # emit dist/ (optional; Bun runs src/ directly)
 ```
@@ -252,7 +254,7 @@ src/discord/commands.ts   slash commands (/agent …, /ask)
 src/polls.ts              poll question/answer validation, poll summaries, answer matching (numbers/text/partial)
 src/mood.ts               emotion engine: mood states, signal detection, escalation/grievance, decay, nickname pranks
 src/web.ts                web access: Bing search (RSS + HTML fallback), page fetch, HTML→text/links, SSRF guard, result budget
-src/discord/tools/*.ts    the 47 tools (incl. dm.ts → send_dm, guild.ts → rename_self, members.ts → rename_member, web.ts → web_search/web_fetch, polls.ts → create_poll/vote_poll)
+src/discord/tools/*.ts    the 54 tools (incl. dm.ts → send_dm, guild.ts → rename_self, members.ts → rename_member, web.ts → web_search/web_fetch, polls.ts → create_poll/vote_poll, silence.ts → ignore_message)
 src/dm.ts                 member-DM cooldown throttle (per-person cooldown, hourly requester cap, persistence)
 src/heartbeat.ts          daily read-only check-up + tick logic
 src/schedule.ts           friendly schedule parser ("daily 09:00", "every 6h", "in 2h"…) + next-run maths

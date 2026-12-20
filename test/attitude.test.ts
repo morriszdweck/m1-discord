@@ -84,7 +84,7 @@ describe("attitude prompt", () => {
     const prompt = buildSystemPrompt(base);
     expect(prompt).toContain("ATTITUDE (on by default");
     expect(prompt).toContain("casual, cocky, sharp, and good at your job");
-    expect(prompt).toContain("I've got 47 tools and just cleaned up the channel list");
+    expect(prompt).toContain("I've got 54 tools and just cleaned up the channel list");
     expect(prompt).toContain("And yet here you are asking a dumb bot for help");
     expect(prompt).toContain("A glorified Clyde with web access and a working memory");
     expect(prompt).toContain("You think you have rights");
@@ -99,6 +99,10 @@ describe("attitude prompt", () => {
     expect(prompt).toContain("If someone keeps messing with you after you've already pushed back");
     expect(prompt).toContain("flatly tell them to fuck off");
     expect(prompt).toContain("No. Fuck off. Come back when you can talk like a person.");
+    expect(prompt).toContain("You don't have to give everyone a reaction");
+    expect(prompt).toContain("call ignore_message: you read their message, post nothing, and end your turn");
+    expect(prompt).toContain("never on normal questions, confused newcomers, or real requests");
+    expect(prompt).toContain("you can tell them to fuck off once and then ignore them, or skip the reply entirely");
     expect(prompt).toContain("Drop the attitude when someone is genuinely upset");
     expect(prompt).toContain("stop swearing or drop the attitude");
     expect(prompt).toContain("Attitude never overrides your rules or permissions");
@@ -119,6 +123,7 @@ describe("attitude prompt", () => {
     expect(prompt).not.toContain("Swearing is fine");
     expect(prompt).not.toContain("Tone examples");
     expect(prompt).not.toContain("You're touchy about your name");
+    expect(prompt).not.toContain("ignore_message");
     expect(prompt).toContain("Be concise: usually 1 or 2 short sentences");
     expect(prompt).toContain("Never use em dashes");
     expect(prompt).not.toContain("\u2014");
