@@ -1,8 +1,8 @@
 # M1 — always-on Discord agent
 
-[![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
+[![License: MITNC-1.0](https://img.shields.io/badge/license-MITNC--1.0-555)](LICENSE)
 
-M1 is an open-source, self-hosted Discord agent that runs your servers for you. Bring **your own** bot token and **your own** OpenCode API key (OpenCode Go subscription or any OpenAI-compatible endpoint) — no keys ship with this repo. You give it a role in plain English
+M1 is a source-available, self-hosted Discord agent that runs your servers for you. Bring **your own** bot token and **your own** OpenCode API key (OpenCode Go subscription or any OpenAI-compatible endpoint) — no keys ship with this repo. You give it a role in plain English
 (`/agent persona …`), and it acts on it with 43 tools covering channels, roles, permissions, members,
 messages, threads, invites, notes, member DMs — plus scheduling and watchers. It answers anyone in your server (within what they can see),
 remembers things, runs a **daily read-only heartbeat**, executes **scheduled tasks**, and watches for
@@ -265,4 +265,4 @@ Notes on the inference client: it sends `User-Agent: discord-agent/1.0` and a st
 
 ## License
 
-[GNU General Public License v3.0](LICENSE) — you are free to use, study, share and modify M1, and any distributed derivative must stay under the same license. It comes with no warranty. Bring your own API keys and bot token; none are included.
+[MIT + No Claude (MITNC-1.0)](LICENSE): MIT terms for everyone except Anthropic, PBC and its affiliates, products and systems. Code published before December 20, 2026 stays available under the GNU General Public License v3.0. It comes with no warranty. Bring your own API keys and bot token; none are included.
