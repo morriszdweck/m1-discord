@@ -31,8 +31,8 @@ describe("loadConfig", () => {
     expect(cfg.allowedGuildIds).toEqual(["323456789012345678", "423456789012345678"]);
     expect(cfg.confirmTtlSeconds).toBe(30);
     expect(cfg.logLevel).toBe("info");
-    expect(cfg.model).toBe("deepseek-v4.1-flash");
-    expect(cfg.reasoningEffort).toBe("high");
+    expect(cfg.model).toBe("muse-ember-1.1");
+    expect(cfg.reasoningEffort).toBe("xhigh");
     expect(cfg.baseUrl).toBe("https://opencode.ai/inference/go/openai/v1");
     expect(cfg.dmCooldownMinutes).toBe(15);
     expect(cfg.dmHourlyLimit).toBe(3);
