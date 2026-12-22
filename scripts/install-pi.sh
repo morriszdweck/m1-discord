@@ -57,6 +57,19 @@ if [ -n "$missing" ]; then
   exit 0
 fi
 
+# -------------------------------------------------------------- browser check
+BROWSER_BIN="${BROWSER_EXECUTABLE:-$(grep -E '^BROWSER_EXECUTABLE=' "$APP_DIR/.env" 2>/dev/null | tail -n 1 | cut -d= -f2- | tr -d '\r')}"
+if [ -z "$BROWSER_BIN" ]; then
+  for candidate in /usr/bin/chromium /usr/bin/chromium-browser /usr/bin/google-chrome /usr/bin/google-chrome-stable; do
+    if [ -x "$candidate" ]; then BROWSER_BIN="$candidate"; break; fi
+  done
+fi
+if [ -n "$BROWSER_BIN" ] && [ -x "$BROWSER_BIN" ]; then
+  say "Browser: Chromium at $BROWSER_BIN"
+else
+  warn "Chromium not found. M1's own browser needs it: sudo apt-get install -y chromium (or set BROWSER_EXECUTABLE in $APP_DIR/.env)."
+fi
+
 # ------------------------------------------------------------- systemd --user
 say "Writing systemd user unit"
 UNIT_DIR="$HOME/.config/systemd/user"

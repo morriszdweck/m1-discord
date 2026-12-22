@@ -3,6 +3,7 @@ import { resolve } from "node:path";
 import { Client, Events, GatewayIntentBits, Partials } from "discord.js";
 import { GoClient, MockLlm } from "./agent/llm.js";
 import type { Llm } from "./agent/types.js";
+import { BrowserManager } from "./browser/manager.js";
 import { loadConfig, type AppConfig } from "./config.js";
 import { DmThrottle } from "./dm.js";
 import { attachCommands, registerCommands } from "./discord/commands.js";
@@ -42,6 +43,11 @@ async function main(): Promise<void> {
     logger,
   );
   dmThrottle.init();
+  const browser = new BrowserManager({
+    logger,
+    dataDir: config.dataDir,
+    executablePath: config.browserExecutable,
+  });
 
   const llm: Llm = config.mockLlm
     ? new MockLlm()
@@ -100,6 +106,7 @@ async function main(): Promise<void> {
         logger,
         queue: new KeyedQueue(4, 200),
         dmThrottle,
+        browser,
         startedAt: Date.now(),
         ownerIds,
         stats: { turns: 0, toolCalls: 0, errors: 0, promptTokens: 0, completionTokens: 0 },
@@ -142,6 +149,7 @@ async function main(): Promise<void> {
           store.flush();
           dmThrottle.flush();
           health?.server.close();
+          await browser.closeAll();
           await c.destroy();
         } catch {
           /* best effort */
@@ -172,6 +180,7 @@ async function main(): Promise<void> {
     } catch {
       /* ignore */
     }
+    void browser.closeAll().catch(() => undefined);
     process.exit(1);
   });
 

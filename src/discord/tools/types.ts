@@ -5,6 +5,7 @@ import type {
   GuildMember,
 } from "discord.js";
 import type { JsonSchema } from "../../agent/types.js";
+import type { BrowserController } from "../../browser/manager.js";
 import type { DmThrottle } from "../../dm.js";
 import type { Logger } from "../../logger.js";
 import type { GuildConfig, PendingAction, Store } from "../../store.js";
@@ -28,6 +29,8 @@ export interface ToolContext {
   config: GuildConfig;
   store: Store;
   dmThrottle: DmThrottle;
+  /** M1's browser controller (optional in unit-test fixtures). */
+  browser?: BrowserController;
   logger: Logger;
   requestId: string;
   addPending(tool: string, args: Record<string, unknown>, summary: string): Promise<PendingAction>;
@@ -45,6 +48,8 @@ export interface ToolDef<A = Record<string, unknown>> {
   ownerOnly?: boolean;
   /** Ends the turn with no reply posted (e.g. ignore_message); excluded from read-only runs. */
   silent?: boolean;
+  /** Posts output or has side effects that do not belong in read-only runs (e.g. browser_screenshot). */
+  readOnlyExcluded?: boolean;
   /** Confirmation required unless the guild enables autoApproveDestructive. */
   destructive?: boolean;
   /** Discord permissions the actor must hold (when not the owner). */

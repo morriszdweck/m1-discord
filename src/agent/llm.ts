@@ -2,7 +2,17 @@ import { randomUUID } from "node:crypto";
 import type { Logger } from "../logger.js";
 import { toWellFormed } from "../text.js";
 import { LlmError } from "./types.js";
-import type { Llm, LlmMessage, LlmRequest, LlmResponse, LlmUsage, ToolCall, ToolSpec } from "./types.js";
+import type {
+  Llm,
+  LlmContent,
+  LlmMessage,
+  LlmRequest,
+  LlmResponse,
+  LlmTextPart,
+  LlmUsage,
+  ToolCall,
+  ToolSpec,
+} from "./types.js";
 
 export interface GoClientOptions {
   apiKey: string;
@@ -39,6 +49,18 @@ function contentToText(content: RawChoiceMessage["content"]): string {
     return content
       .map((part) => (typeof part?.text === "string" ? part.text : ""))
       .filter(Boolean)
+      .join("\n");
+  }
+  return "";
+}
+
+/** Text of a stored message (image data URLs are skipped; prompt estimates count them separately). */
+function messageText(content: LlmContent | null): string {
+  if (typeof content === "string") return content;
+  if (Array.isArray(content)) {
+    return content
+      .filter((part): part is LlmTextPart => part.type === "text")
+      .map((part) => part.text)
       .join("\n");
   }
   return "";
@@ -258,7 +280,7 @@ export class MockLlm implements Llm {
   async chat(request: LlmRequest): Promise<LlmResponse> {
     this.calls += 1;
     const last = [...request.messages].reverse().find((m) => m.role === "user");
-    const prompt = (last?.content ?? "").slice(0, 400);
+    const prompt = messageText(last?.content ?? null).slice(0, 400);
     if (this.calls % 3 === 1 && request.tools?.some((t) => t.function.name === "list_channels")) {
       return {
         content: "",

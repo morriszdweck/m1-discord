@@ -1,4 +1,5 @@
 import type { Client } from "discord.js";
+import type { BrowserManager } from "./browser/manager.js";
 import type { AppConfig } from "./config.js";
 import type { DmThrottle } from "./dm.js";
 import type { Llm } from "./agent/types.js";
@@ -24,6 +25,7 @@ export interface Runtime {
   logger: Logger;
   queue: KeyedQueue;
   dmThrottle: DmThrottle;
+  browser: BrowserManager;
   startedAt: number;
   ownerIds: Set<string>;
   stats: RuntimeStats;

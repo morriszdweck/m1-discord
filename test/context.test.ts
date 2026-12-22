@@ -84,6 +84,28 @@ describe("context estimation and error detection", () => {
     expect(withCall).toBeGreaterThan(200);
   });
 
+  test("image parts use a flat token estimate instead of counting base64 data", () => {
+    const textOnly: LlmMessage[] = [{ role: "user", content: "look at this" }];
+    const withImage: LlmMessage[] = [
+      {
+        role: "user",
+        content: [
+          { type: "text", text: "look at this" },
+          { type: "image_url", image_url: { url: `data:image/png;base64,${"A".repeat(2_000_000)}` } },
+        ],
+      },
+    ];
+    const estimate = estimatePromptTokens(withImage);
+    expect(estimate).toBeGreaterThan(estimatePromptTokens(textOnly) + 700);
+    expect(estimate).toBeLessThan(2_000);
+    // Budgeting still works with multimodal messages: no giant base64-driven compaction.
+    const res = autoCompactMessages(
+      [{ role: "system", content: "sys" }, ...withImage],
+      { baseSystem: "sys", budgetTokens: 100_000 },
+    );
+    expect(res.compacted).toBe(false);
+  });
+
   test("isContextLengthError recognizes context-window errors and ignores unrelated failures", () => {
     for (const msg of [
       "HTTP 400: context_length_exceeded",

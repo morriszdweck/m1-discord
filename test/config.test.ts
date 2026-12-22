@@ -73,6 +73,15 @@ describe("loadConfig", () => {
     expect(loadConfig({ cwd: EMPTY_CWD, env: { ...env, AUTOCOMPACT_AT_TOKENS: "junk" } }).autoCompactTokens).toBe(100_000);
   });
 
+  test("BROWSER_EXECUTABLE is optional and trimmed", () => {
+    const env = { DISCORD_TOKEN: "tok", OPENCODE_API_KEY: "key" };
+    expect(loadConfig({ cwd: EMPTY_CWD, env }).browserExecutable).toBeUndefined();
+    expect(loadConfig({ cwd: EMPTY_CWD, env: { ...env, BROWSER_EXECUTABLE: "  /usr/bin/chromium  " } }).browserExecutable).toBe(
+      "/usr/bin/chromium",
+    );
+    expect(loadConfig({ cwd: EMPTY_CWD, env: { ...env, BROWSER_EXECUTABLE: "   " } }).browserExecutable).toBeUndefined();
+  });
+
   test("process env overrides .env values", () => {
     const cfg = loadConfig({
       cwd: process.cwd(),

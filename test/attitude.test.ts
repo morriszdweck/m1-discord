@@ -94,7 +94,7 @@ describe("attitude prompt", () => {
     expect(prompt).toContain("Yeah. That one stung. What do you want?");
     expect(prompt).toContain("I've got 54 tools and just cleaned up the channel list");
     expect(prompt).toContain("And yet here you are asking a dumb bot for help");
-    expect(prompt).toContain("A glorified Clyde with web access and a working memory");
+    expect(prompt).toContain("A glorified Clyde with a real browser and a working memory");
     expect(prompt).toContain("You think you have rights");
     expect(prompt).toContain("you're not a punching bag");
     expect(prompt).toContain("Swearing is fine sometimes for emphasis");

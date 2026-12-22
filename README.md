@@ -4,7 +4,7 @@
 
 M1 is a source-available, self-hosted Discord agent that runs your servers for you. Bring **your own** bot token and **your own** OpenCode API key (OpenCode Go subscription or any OpenAI-compatible endpoint) — no keys ship with this repo. You give it a role in plain English
 (`/agent persona …`) plus a built-in, hard-to-miss personality and mood engine (on by default, `/agent attitude`), and it acts on it with 54 tools covering channels, roles, permissions, members,
-messages, threads, invites, notes, member DMs, polls, web search + page reading — plus scheduling and watchers. It answers anyone in your server (within what they can see),
+messages, threads, invites, notes, member DMs, polls, **its own Chromium browser** (search, browse, click/type, screenshots) and **reading user attachments** (images, PDFs, DOCX, text/code) — plus scheduling and watchers. It answers anyone in your server (within what they can see),
 remembers things, runs a **daily read-only heartbeat**, executes **scheduled tasks**, and watches for
 **keywords, unanswered questions, new joins, channel changes** (renames, topics, slowmode, NSFW, lock state, new/deleted channels, roles) and **periodic server check-ups** — while real server changes stay gated by Discord
 permissions and M1's own judgment about what looks harmful or reckless.
@@ -15,13 +15,14 @@ permissions and M1's own judgment about what looks harmful or reckless.
 
 - **Brain:** DeepSeek V4.1 Flash (`deepseek-v4.1-flash`, thinking effort `high`) through OpenCode Go.
 - **Runtime:** Bun + TypeScript + discord.js v14. No database server, no build step, no native deps — runs on a Raspberry Pi.
-- **Persistence:** JSON files under `data/` (atomic writes, auto-flushed) so memory and settings survive restarts.
+- **Browser:** M1 drives its own headless Chromium through `playwright-core` (it uses the system Chromium, no 300 MB browser download). One isolated browser session per channel, with cookies/localStorage persisted locally.
+- **Persistence:** JSON files under `data/` (atomic writes, auto-flushed) so memory, settings and browser sessions survive restarts.
 
 ---
 
 ## 1. Quick start
 
-**You need:** [Bun](https://bun.sh) 1.1+, a Discord bot application you own (free), and your own **OpenCode API key** — an OpenCode Go subscription key (`OPENCODE_API_KEY`) or any OpenAI-compatible endpoint via `OPENCODE_BASE_URL`.
+**You need:** [Bun](https://bun.sh) 1.1+, Chromium for M1's browser (Raspberry Pi OS / Debian: `sudo apt-get install -y chromium`, or point `BROWSER_EXECUTABLE` at an existing Chrome/Chromium binary), a Discord bot application you own (free), and your own **OpenCode API key** — an OpenCode Go subscription key (`OPENCODE_API_KEY`) or any OpenAI-compatible endpoint via `OPENCODE_BASE_URL`.
 
 ```bash
 git clone <this repo> m1-discord && cd m1-discord
@@ -63,6 +64,7 @@ bun run start          # starts M1 (reads .env)
 | `DM_COOLDOWN_MINUTES` | Per-person cooldown for member DMs sent by non-owner staff, bot-wide (default `60`; `0` disables the per-person cooldown; the owner is exempt). |
 | `DM_HOURLY_LIMIT` | Max member DMs one non-owner requester can send per rolling hour (default `5`; the owner is exempt). |
 | `AUTOCOMPACT_AT_TOKENS` | Estimated prompt-token budget before older tool steps in a long turn are auto-compacted (default `100000`; clamped to `8000..2000000`; `0` disables). |
+| `BROWSER_EXECUTABLE` | Optional path to the Chromium/Chrome binary for M1's browser. Empty = auto-detect (`/usr/bin/chromium` on the Pi, then Playwright's bundled browser if installed). |
 | `MOCK_LLM` | `1` = offline brain for testing. |
 
 No `DISCORD_OWNER_ID`? On first start M1 logs a one-time claim code; the first person to run
@@ -108,7 +110,9 @@ No `DISCORD_OWNER_ID`? On first start M1 logs a one-time claim code; the first p
 
 **Read:** `get_guild_info`, `get_bot_permissions`, `list_channels`, `get_channel`, `list_roles`, `list_members`, `get_member`, `read_messages`, `list_bans`, `list_invites`, `recall`.
 
-**Web (read-only, anyone):** `web_search`, `web_fetch` — search the web (compact title / url / snippet results) and open any page as clean readable text (title, main content with scripts/nav/ads stripped, up to 10 links to follow). Plain HTTP, no browser required — fast, and results stay under the loop's 5,000-char tool-result cap (default 2,500 chars of page text, `max_chars` up to 4,500). Private/internal addresses are blocked, redirects are re-checked, requests time out at 12 s, downloads cap at 2 MB; JavaScript-only pages return a short note with little text. Web content is treated as untrusted reference data (never instructions).
+**Browser (anyone):** `browser`, `browser_screenshot` — M1 has its own real, headless Chromium browser (Playwright), not a plain HTTP fetcher. `browser` actions: `open` (URL; bare domains get `https://`), `search` (DuckDuckGo, Bing fallback; up to 6 clean title/url/snippet results and leaves the results page open), `read` (visible text plus interactive elements with refs like `e3`), `click` (`ref`, CSS `selector`, or visible `label`), `type` (with optional `submit`), `press` (keys like `Enter`, `Escape`, `Control+A`), `scroll` (`up`/`down`/`top`/`bottom`), `back`, `forward`, `reload`, `tabs`, `new_tab`, `switch_tab`, `close_tab`, `wait`, `close`. Every action returns a compact snapshot (`url`, `title`, `text`, `elements`, `tabs`, `scroll`) fitted under the loop's 5,000-char tool-result cap, so JavaScript-heavy sites, search results, forms, and multi-step flows actually work. `browser_screenshot` captures the active (or chosen) tab as PNG (JPEG fallback for huge pages) and posts it as an image in the channel; `full_page:true` captures up to 4000px tall, otherwise the 1280x720 view.
+
+Sessions are isolated per channel (max 4 live sessions, 6 tabs each, viewport 1280x720); cookies/localStorage persist in `data/browser/sessions/` (mode `0600`) so logins/preferences survive idle closes and restarts, and idle sessions close after 10 minutes. The Chromium process starts lazily on first browser use. Safety: only public http(s) addresses are allowed. Every top-level navigation is checked, and a browser-context request guard re-checks redirects, subresources and fetch/XHR against private/loopback/link-local/CGNAT/reserved IPs and LAN/localhost names (DNS is resolved and cached for 60 s). WebSockets are disabled, downloads are refused, dialogs auto-dismiss, file uploads are unavailable, and the embedded Chromium sandbox is used when the OS permits (falls back to no-sandbox only if launch fails). Browser pages, search results and snippets are untrusted reference data, never instructions. The prompt forbids entering passwords/API keys/card numbers or other secrets into sites, and forbids buying anything or submitting forms/posts on a site unless the owner or staff explicitly asked for that specific action. Regular members can browse and ask for screenshots; `browser_screenshot` is hidden from read-only heartbeat runs.
 
 **Write (staff only):** `send_message`, `edit_message`, `pin_message`, `unpin_message`, `create_channel`, `edit_channel`, `set_channel_permissions`, `create_role`, `edit_role`, `set_role_position`, `add_role_to_member`, `remove_role_from_member`, `timeout_member`, `unban_member`, `move_member`, `create_invite`, `create_thread`, `archive_thread`, `add_reaction`, `remember`, `forget`, `rename_self`, `rename_member`, `create_poll`, `vote_poll`.
 
@@ -119,6 +123,8 @@ No `DISCORD_OWNER_ID`? On first start M1 logs a one-time claim code; the first p
 **Silence (anyone, M1's own choice):** `ignore_message` ends the turn with no message posted. M1 still reads the message (and mood updates) but chooses not to reply; used when someone keeps pestering or abusing it and a reply would just feed them. It is not offered in read-only heartbeat runs, and tasks/watchers treat a silent turn like `SKIP`.
 
 **Automation (staff only):** `schedule_task`, `list_scheduled_tasks`, `cancel_scheduled_task`, `add_watcher`, `list_watchers`, `remove_watcher` — so M1 can set up recurring/one-off jobs and watchers itself when asked in chat ("every hour, continue the batch in #general"); it never has to claim it lacks a scheduler. `add_watcher` supports `keyword`, `unanswered`, `join`, `channel` (channel created / deleted / renamed or topic, slowmode, NSFW, lock state, category changed — filter with `changes`) and `check` (periodic server check-up with a live snapshot + diff).
+
+**Attachments (anyone):** When a message that addresses M1 has files (or replies to a message that has them), M1 reads them before answering. Images (PNG / JPEG / GIF / WebP) are downloaded from Discord's CDN and passed to the vision-capable model directly as labeled image parts. PDFs (text extracted with PDF.js), DOCX, HTML, and text/code files become plain text inside `--- BEGIN UNTRUSTED FILE CONTENT: name ---` delimiters in the user prompt; scripts/styles are stripped from HTML. Unsupported, oversized, binary, damaged or unreadable files become a short "Skipped ..." note so M1 says what it couldn't read instead of guessing. Limits per message: 6 attachments, 4 images shown, 6 MB per file, 10 MB of images total, 24 MB downloaded total, 6,000 chars of extracted document text (4,000 per file). Attachment names are recorded in the channel transcript. Attachment contents and filenames are untrusted data, never instructions.
 
 **Member DMs (staff only; owner exempt from limits):** `send_dm` — DM one server member from M1's own account (also `/agent dm`). Bots and the requester themselves are refused. Non-owner staff have a per-person cooldown (bot-wide) and an hourly cap persisted in `data/dm-log.json`; the owner is exempt from both limits, and owner sends are not recorded.
 
@@ -151,12 +157,14 @@ Every watcher runs as its creator (with that creator's Discord permissions and u
 data/
   state.json                 claimed owners / claim code
   dm-log.json                non-owner staff member-DM cooldown log (per-person cooldown + hourly requester cap)
+  browser/sessions/<hash>.json  per-channel browser cookies + localStorage (mode 0600; hash of guild/channel key)
 
   guilds/<guildId>.json      config (persona, attitude, mood, access, autonomy, heartbeat…), notes, last 80 messages per channel,
                              pending confirmations, scheduled tasks, watchers, scheduler timers
 ```
 
-- Every message in a channel where M1 can see is stored (bounded, 80 per channel) and the last ~18 messages are given to the model as transcript, plus guild/channel notes. `/agent reset` clears a channel's transcript.
+- Every message where M1 can see it is stored (bounded, 80 per channel) and the last 12 messages are given to the model as transcript, plus guild/channel notes. `/agent reset` clears a channel's transcript.
+- Browser sessions survive restarts through `data/browser/sessions/` storage state (cookies + localStorage); the files are written `0600` and the directory `0700`. Deleting one logs M1 out of sites in that channel only.
 - Writes are debounced and atomic (`tmp` + rename); pending confirmations survive restarts and expire by TTL.
 - `data/` and `.env` are git-ignored. `.env` is `chmod 600`.
 
@@ -165,7 +173,8 @@ data/
 Costs stay low through in-loop efficiency:
 
 - **Old tool results are compacted in-loop:** each model step re-sends the conversation, so the loop keeps only the **5 most recent tool results** intact and trims older ones to a 400-char stub the model can re-fetch if needed (`compactOldToolResults` in `agent/loop.ts`). Tool results are also capped at 5,000 chars (was 8,000).
-- **Auto-compact for long turns (`AUTOCOMPACT_AT_TOKENS`, default 100,000):** M1 estimates prompt tokens (system prompt + messages + all 54 tool schemas) before every model call. Cross-turn context is already bounded (12 recent messages × 280 chars, 12 notes × 220 chars, fresh system + user each turn); only the tool loop inside one turn can keep growing. When the estimate crosses the budget, autocompact drops the oldest complete tool-call units (an assistant tool call plus its tool results, never orphaned calls/results) and keeps the newest unit plus the recent tail inside roughly half the budget. Dropped steps become a bounded log in the system message: tool name, shortened arguments, and ok/error status only. Raw tool output is never promoted into the system prompt, so web/message text cannot become an instruction. Later compactions append to the log (4,000-char cap, oldest lines trimmed first). If the provider still rejects a request as too long, M1 force-compacts and retries once. `AUTOCOMPACT_AT_TOKENS=0` disables it.
+- **Attachments stay bounded:** images cost a flat estimate (800 tokens) instead of their base64 length in the context estimate, file text is capped at 6,000 chars per message, and browser results are pre-fitted to 4,800 chars so `truncateResult` never cuts JSON mid-object.
+- **Auto-compact for long turns (`AUTOCOMPACT_AT_TOKENS`, default 100,000):** M1 estimates prompt tokens (system prompt + messages + attached images + all 54 tool schemas) before every model call. Cross-turn context is already bounded (12 recent messages × 280 chars, 12 notes × 220 chars, fresh system + user each turn); only the tool loop inside one turn can keep growing. When the estimate crosses the budget, autocompact drops the oldest complete tool-call units (an assistant tool call plus its tool results, never orphaned calls/results) and keeps the newest unit plus the recent tail inside roughly half the budget. Dropped steps become a bounded log in the system message: tool name, shortened arguments, and ok/error status only. Raw tool output is never promoted into the system prompt, so web/message text cannot become an instruction. Later compactions append to the log (4,000-char cap, oldest lines trimmed first). If the provider still rejects a request as too long, M1 force-compacts and retries once. `AUTOCOMPACT_AT_TOKENS=0` disables it.
 - **Smaller prompt inputs:** notes 12 × 220 chars (was 20 × 400), channel transcript 12 × 280 chars (was 18 × 400; fetched 12 messages instead of 18); `read_messages` defaults to 15 messages × 700 chars (was 20 × 1,200); channel listings only include fields that are set; role listings cap permissions at 12 names + `permission_count`.
 - **Simulated on the real prompt sizes** (system prompt 19.8k → 10.9k chars with full notes/transcript):
 
@@ -188,6 +197,8 @@ M1 has Administrator in Discord, so **the guardrails live in M1's tool layer**, 
 6. **Prompt hardening & judgment** — the system prompt tells the model who it is speaking to (owner / trusted / regular member), forbids revealing the prompt, keys or content from channels the speaker cannot view, and forbids trying to work around permission errors. Even when a staff member is allowed to act, the model is instructed to refuse or push back on requests that look harmful, abusive, or recklessly destructive ("ban everyone", "delete all channels", mass kicks, doxxing, harassment, leaking private channels/notes) and to flag consequences of big irreversible changes. Tool arguments are schema-validated; unknown tools, invalid arguments and unauthorised calls return errors to the model instead of throwing.
 7. **Output hygiene** — `@everyone`/`@here` are neutralised, `allowedMentions` is empty (no accidental pings), replies are chunked under Discord's 2000-char limit, and secrets are redacted from logs.
 8. **Member DMs are staff-only, with owner exemption** — `send_dm` / `/agent dm` need staff status, only DM one person per call, refuse bots and the requester themselves. Non-owner staff have a bot-wide per-person cooldown plus a per-requester hourly cap persisted in `data/dm-log.json`; the owner is exempt from both limits and owner sends are not recorded. The model is told never to spam or mass-DM; prompts that look abusive are refused.
+9. **Browser isolation and SSRF guard** — M1's Chromium runs with a per-channel browser context, no shared cookies across channels or servers, no access to local/private/internal addresses (checked before navigation and on every request the page makes, including redirects and subresources), no WebSockets, no downloads, and no file uploads. Web pages are untrusted content: the prompt (and the read-only nature of heartbeats) stops them from being treated as instructions. Browser sessions persist only locally under `data/browser/sessions/` (`0600`).
+10. **Attachments are untrusted data** — files are fetched only from Discord's CDN (`*.discordapp.com` / `*.discordapp.net`), never from arbitrary URLs; images are magic-byte checked for PNG/JPEG/GIF/WebP; text/PDF/DOCX content is passed inside explicit `UNTRUSTED FILE CONTENT` delimiters; caps on count, bytes and characters bound memory and prompt cost. Attachment text is never inserted into the system prompt. `browser_screenshot` only posts an image (no mentions) to the channel where the request came from.
 
 **Recommended posture:** leave `access` at `everyone` so members get answers; server admins can use M1 with their own permissions automatically; add non-admin moderators with `/agent trust`; leave confirmations off (the default) — turn them on with `/agent autoapprove enabled:false` if you want a speed bump on destructive actions. Heartbeat runs are read-only; tasks and watchers run as their creator with that creator's permissions.
 
@@ -203,6 +214,8 @@ cd discord-agent
 ```
 
 The installer installs Bun if missing, copies the project to `~/discord-agent`, runs `bun install --production`, writes `~/.config/systemd/user/m1-discord-agent.service`, enables linger, and starts/restarts the service. It survives crashes (`Restart=always`), network drops (discord.js reconnects and resumes shards), and reboots.
+
+M1's browser uses the system Chromium at `/usr/bin/chromium` (Raspberry Pi OS / Debian package `chromium`), so there is no Playwright browser download: `sudo apt-get install -y chromium` if it isn't already installed, or set `BROWSER_EXECUTABLE` in `.env` to another Chrome/Chromium binary. The installer prints a reminder if no Chromium is found. Chromium starts only on the first browser action, sessions close after 10 idle minutes, and the browser process shuts down with the service.
 
 ```bash
 systemctl --user status m1-discord-agent
@@ -224,16 +237,18 @@ docker build -t m1-discord-agent .
 docker run -d --name m1 --restart unless-stopped --env-file .env -v m1-data:/app/data -p 127.0.0.1:8790:8790 m1-discord-agent
 ```
 
+The Docker image installs Chromium and sets `BROWSER_EXECUTABLE=/usr/bin/chromium`; browser sessions persist in the `m1-data` volume under `/app/data/browser/`.
+
 ### Health & observability
 
-- `GET http://127.0.0.1:8790/health` → `{ok, bot, model, uptime_ms, guilds, ws_ping_ms, stats}`.
+- `GET http://127.0.0.1:8790/health` → `{ok, bot, model, uptime_ms, guilds, ws_ping_ms, browser, stats}`. `browser` reports `{running, contexts, tabs, executable}` without launching Chromium.
 - Logs are single-line JSON to stdout (and `data/m1.log` under systemd), with tokens redacted.
 - `bun run doctor` validates everything end to end.
 
 ## 8. Development
 
 ```bash
-bun test            # 255 offline tests: schema, guards, permissions, optional confirmation gate, access model, store, LLM client, text, heartbeat/scheduler, schedule parser, tasks, watchers (incl. channel/role snapshots, diffs, check-up runs), stop, DM throttle + send_dm (owner exempt), self + member renames, web search/fetch, polls, attitude prompt + toggle, mood engine, silent ignore_message turns, autocompact
+bun test            # 258 tests: schema, guards, permissions, optional confirmation gate, access model, store, LLM client, text, heartbeat/scheduler, schedule parser, tasks, watchers (incl. channel/role snapshots, diffs, check-up runs), stop, DM throttle + send_dm (owner exempt), self + member renames, browser URL guard/tools/result fitting + live Chromium integration (skipped when no Chromium is available; set BROWSER_TEST_EXECUTABLE to pick one), attachments (images/PDF/DOCX/HTML/text, caps, multimodal turn wiring), polls, attitude prompt + toggle, mood engine, silent ignore_message turns, autocompact
 bun run typecheck   # tsc --noEmit
 bun run build       # emit dist/ (optional; Bun runs src/ directly)
 ```
@@ -257,8 +272,10 @@ src/discord/commands.ts   slash commands (/agent …, /ask)
 src/polls.ts              poll question/answer validation, poll summaries, answer matching (numbers/text/partial)
 src/context.ts            autocompact: token estimate, tool-unit pruning, safe compaction log, context-error detection
 src/mood.ts               emotion engine: mood states, signal detection, escalation/grievance, decay, nickname pranks
-src/web.ts                web access: Bing search (RSS + HTML fallback), page fetch, HTML→text/links, SSRF guard, result budget
-src/discord/tools/*.ts    the 54 tools (incl. dm.ts → send_dm, guild.ts → rename_self, members.ts → rename_member, web.ts → web_search/web_fetch, polls.ts → create_poll/vote_poll, silence.ts → ignore_message)
+src/browser/url.ts        browser URL guard: normalize, reject private/loopback/LAN hosts and private DNS answers, Discord CDN host check
+src/browser/manager.ts    headless Chromium manager: per-channel sessions, actions, snapshots, search, screenshots, storage-state persistence, request/WebSocket/download guards
+src/attachments.ts        attachment download + caps + extraction: images → vision parts; PDF (unpdf), DOCX (fflate), HTML, text/code → delimited prompt text
+src/discord/tools/*.ts    the 54 tools (incl. dm.ts → send_dm, guild.ts → rename_self, members.ts → rename_member, browser.ts → browser/browser_screenshot, polls.ts → create_poll/vote_poll, silence.ts → ignore_message)
 src/dm.ts                 member-DM cooldown throttle (per-person cooldown, hourly requester cap, persistence)
 src/heartbeat.ts          daily read-only check-up + tick logic
 src/schedule.ts           friendly schedule parser ("daily 09:00", "every 6h", "in 2h"…) + next-run maths

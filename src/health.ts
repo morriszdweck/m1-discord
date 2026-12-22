@@ -21,6 +21,7 @@ export function startHealthServer(runtime: Runtime): Promise<HealthHandle> {
         uptime_ms: Date.now() - runtime.startedAt,
         guilds: runtime.client.guilds.cache.size,
         ws_ping_ms: runtime.client.ws.ping,
+        browser: runtime.browser?.status?.() ?? null,
         stats: runtime.stats,
       };
       res.writeHead(200, { "content-type": "application/json" });

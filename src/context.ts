@@ -1,4 +1,4 @@
-import type { LlmMessage, ToolSpec } from "./agent/types.js";
+import type { LlmContent, LlmMessage, ToolSpec } from "./agent/types.js";
 import { shorten } from "./text.js";
 
 /** Default estimated-prompt-token budget before older steps in a turn are auto-compacted. */
@@ -7,6 +7,8 @@ export const DEFAULT_AUTOCOMPACT_TOKENS = 100_000;
 /** Conservative chars-per-token estimate (English prose is usually ~4; JSON/code is tighter). */
 const CHARS_PER_TOKEN = 3.5;
 const MESSAGE_OVERHEAD_TOKENS = 4;
+/** Flat estimate per attached image (base64 data URLs must never be counted character by character). */
+const IMAGE_TOKEN_ESTIMATE = 800;
 const MAX_SUMMARY_CHARS = 4_000;
 /** When even the newest unit does not fit, shrink kept tool outputs to this many chars. */
 const EMERGENCY_TOOL_TRIM_CHARS = 700;
@@ -42,14 +44,27 @@ export function estimateTextTokens(text: string | null | undefined): number {
   return Math.ceil(text.length / CHARS_PER_TOKEN);
 }
 
+/** Tokens for message content: text parts by length, images at a flat conservative estimate. */
+export function estimateContentTokens(content: LlmContent | null | undefined): number {
+  if (!content) return 0;
+  if (typeof content === "string") return estimateTextTokens(content);
+  let tokens = 0;
+  for (const part of content) {
+    if (part.type === "text") tokens += estimateTextTokens(part.text);
+    else tokens += IMAGE_TOKEN_ESTIMATE;
+  }
+  return tokens;
+}
+
 function messageTokens(m: LlmMessage): number {
-  let chars = (m.content?.length ?? 0) + (m.name?.length ?? 0) + 32;
+  let tokens = estimateContentTokens(m.content) + MESSAGE_OVERHEAD_TOKENS;
+  let chars = (m.name?.length ?? 0) + 32;
   if (m.tool_calls) {
     for (const call of m.tool_calls) {
       chars += call.function.name.length + call.function.arguments.length + 40;
     }
   }
-  return Math.ceil(chars / CHARS_PER_TOKEN) + MESSAGE_OVERHEAD_TOKENS;
+  return tokens + Math.ceil(chars / CHARS_PER_TOKEN);
 }
 
 /** Rough prompt-token estimate for messages + tool schemas (deliberately a little high). */
@@ -102,8 +117,9 @@ function buildUnits(messages: LlmMessage[], startIndex: number): MessageUnit[] {
 }
 
 /** Short, safe description of a tool result for the compaction log (never copies raw result data). */
-function describeToolResult(content: string | null | undefined): string {
-  const raw = (content ?? "").trim();
+function describeToolResult(content: LlmContent | null | undefined): string {
+  if (typeof content !== "string") return "done";
+  const raw = content.trim();
   if (!raw) return "no output";
   try {
     const parsed = JSON.parse(raw) as { ok?: unknown; error?: unknown };

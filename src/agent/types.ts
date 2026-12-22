@@ -1,5 +1,21 @@
 export type ChatRole = "system" | "user" | "assistant" | "tool";
 
+export interface LlmTextPart {
+  type: "text";
+  text: string;
+}
+
+export interface LlmImageUrlPart {
+  type: "image_url";
+  image_url: { url: string; detail?: "auto" | "low" | "high" };
+}
+
+/** OpenAI-compatible multimodal content parts (used for user attachments). */
+export type LlmContentPart = LlmTextPart | LlmImageUrlPart;
+
+/** System/tool/assistant messages are strings; user messages may carry image parts. */
+export type LlmContent = string | LlmContentPart[];
+
 export interface ToolCall {
   id: string;
   type: "function";
@@ -8,7 +24,7 @@ export interface ToolCall {
 
 export interface LlmMessage {
   role: ChatRole;
-  content: string | null;
+  content: LlmContent | null;
   tool_calls?: ToolCall[];
   tool_call_id?: string;
   name?: string;

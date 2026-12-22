@@ -26,6 +26,8 @@ export interface AppConfig {
   dmHourlyLimit: number;
   /** Estimated prompt-token budget at which older tool steps are auto-compacted (0 disables). */
   autoCompactTokens: number;
+  /** Explicit Chromium executable for M1's browser (optional; auto-detected when empty). */
+  browserExecutable?: string;
   /** When set, the bot uses a deterministic offline model instead of OpenCode Go. */
   mockLlm: boolean;
   /** Bot application id (optional; resolved at runtime when absent). */
@@ -126,6 +128,7 @@ export function loadConfig(options: LoadOptions = {}): AppConfig {
     dmCooldownMinutes: intOr(env.DM_COOLDOWN_MINUTES, 60, 0, 10_080),
     dmHourlyLimit: intOr(env.DM_HOURLY_LIMIT, 5, 1, 100),
     autoCompactTokens: autoCompactTokensOr(env.AUTOCOMPACT_AT_TOKENS),
+    browserExecutable: env.BROWSER_EXECUTABLE?.trim() || undefined,
     mockLlm: mock,
     clientId: env.DISCORD_CLIENT_ID?.trim() || undefined,
   };

@@ -1,4 +1,4 @@
-import type { Llm, LlmMessage, ToolCall } from "./types.js";
+import type { Llm, LlmContentPart, LlmMessage, ToolCall } from "./types.js";
 import { validateSchema } from "./schema.js";
 import { autoCompactMessages, DEFAULT_AUTOCOMPACT_TOKENS, isContextLengthError } from "../context.js";
 import { getTool, toolSpecs } from "../discord/tools/index.js";
@@ -37,7 +37,8 @@ export interface RunTurnOptions {
   llm: Llm;
   ctx: ToolContext;
   system: string;
-  user: string;
+  /** Text prompt, or multimodal parts when the user attached images. */
+  user: string | LlmContentPart[];
   logger: Logger;
   sessionId?: string;
   /** Read-only run: only non-mutating tools are offered, and mutating calls are refused. */
@@ -80,7 +81,7 @@ export async function runTool(
     return { result: { ok: false, error: `Invalid arguments for ${name}: ${(err as Error).message}` } };
   }
 
-  if (options.readOnly && (tool.write || tool.destructive || tool.staffOnly || tool.silent)) {
+  if (options.readOnly && (tool.write || tool.destructive || tool.staffOnly || tool.silent || tool.readOnlyExcluded)) {
     return {
       result: {
         ok: false,

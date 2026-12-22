@@ -9,6 +9,11 @@ COPY . .
 FROM oven/bun:1-slim
 WORKDIR /app
 ENV NODE_ENV=production
+# M1's headless Chromium browser (playwright-core drives this system binary).
+RUN apt-get update \
+  && apt-get install -y --no-install-recommends chromium fonts-liberation ca-certificates \
+  && rm -rf /var/lib/apt/lists/*
+ENV BROWSER_EXECUTABLE=/usr/bin/chromium
 COPY --from=build /app /app
 RUN mkdir -p /app/data && chown -R bun:bun /app
 USER bun

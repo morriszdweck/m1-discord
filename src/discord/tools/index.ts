@@ -1,5 +1,6 @@
 import type { ToolSpec } from "../../agent/types.js";
 import { automationTools } from "./automation.js";
+import { browserTools } from "./browser.js";
 import { channelTools } from "./channels.js";
 import { dmTools } from "./dm.js";
 import { guildTools } from "./guild.js";
@@ -9,7 +10,6 @@ import { noteTools } from "./notes.js";
 import { pollTools } from "./polls.js";
 import { roleTools } from "./roles.js";
 import { silenceTools } from "./silence.js";
-import { webTools } from "./web.js";
 import type { ToolDef } from "./types.js";
 
 export const allTools: ToolDef[] = [
@@ -21,7 +21,7 @@ export const allTools: ToolDef[] = [
   ...noteTools,
   ...automationTools,
   ...dmTools,
-  ...webTools,
+  ...browserTools,
   ...pollTools,
   ...silenceTools,
 ];
@@ -42,7 +42,9 @@ export function getTool(name: string): ToolDef | undefined {
  */
 export function toolSpecs(readOnly = false): ToolSpec[] {
   const tools = readOnly
-    ? allTools.filter((tool) => !tool.write && !tool.destructive && !tool.staffOnly && !tool.silent)
+    ? allTools.filter(
+        (tool) => !tool.write && !tool.destructive && !tool.staffOnly && !tool.silent && !tool.readOnlyExcluded,
+      )
     : allTools;
   return tools.map((tool) => ({
     type: "function",

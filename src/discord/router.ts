@@ -9,6 +9,13 @@ import { newId } from "../store.js";
 import { chunkMessage, sanitizeOutgoing, shorten, truncate } from "../text.js";
 import { isOwner, type Runtime } from "../runtime.js";
 import { advanceMood } from "../mood.js";
+import {
+  attachmentSummary,
+  buildUserContent,
+  prepareAttachments,
+  type IncomingAttachment,
+  type PreparedAttachments,
+} from "../attachments.js";
 
 const processed = new Set<string>();
 
@@ -135,6 +142,7 @@ export async function buildToolContext(runtime: Runtime, inv: Invocation): Promi
     config: inv.config,
     store: runtime.store,
     dmThrottle: runtime.dmThrottle,
+    browser: runtime.browser,
     logger: runtime.logger.child({ guildId: inv.guildId, channelId: inv.channelId }),
     requestId: newId("r_"),
     addPending: (tool, args, summary) =>
@@ -260,7 +268,12 @@ async function handleConfirmation(runtime: Runtime, message: Message, inv: Invoc
   return true;
 }
 
-export async function runAgentTurn(runtime: Runtime, inv: Invocation, prompt: string): Promise<TurnResult> {
+export async function runAgentTurn(
+  runtime: Runtime,
+  inv: Invocation,
+  prompt: string,
+  attachments?: PreparedAttachments,
+): Promise<TurnResult> {
   // M1's mood shifts from how it is treated before the prompt is built (and persists per server).
   const botNickname = inv.guild?.members.me?.nickname ?? null;
   const advanced = advanceMood(inv.config.mood, {
@@ -307,12 +320,14 @@ export async function runAgentTurn(runtime: Runtime, inv: Invocation, prompt: st
   // Keep the status general (no server names): "Watching #web-chat", "Watching your DMs".
   const channelLabel = "name" in inv.channel ? `#${String(inv.channel.name)}` : "your DMs";
   const run = beginRun(inv.guildId, channelLabel);
+  const basePrompt = `${inv.authorName} (${inv.authorId}): ${prompt || "(no text)"}`;
+  const userContent = buildUserContent(basePrompt, attachments);
   try {
     return await runTurn({
       llm: runtime.llm,
       ctx,
       system,
-      user: `${inv.authorName} (${inv.authorId}): ${prompt || "(no text)"}`,
+      user: userContent,
       logger: runtime.logger.child({ guildId: inv.guildId, channelId: inv.channelId }),
       sessionId: `${inv.guildId}:${inv.channelId}`,
       signal: run.controller.signal,
@@ -347,6 +362,45 @@ async function isAddressed(runtime: Runtime, message: Message, inv: Invocation):
   return false;
 }
 
+function directAttachmentsOf(message: Message): IncomingAttachment[] {
+  return [...message.attachments.values()].map((a) => ({
+    url: a.url,
+    name: a.name ?? "attachment",
+    contentType: a.contentType,
+    size: a.size,
+  }));
+}
+
+/**
+ * Attachments in the message itself plus any on the message being replied to (so "what is this?"
+ * in reply to an image or PDF works). Duplicate URLs are skipped; preparation enforces the caps.
+ */
+async function collectIncomingAttachments(
+  message: Message,
+  direct: IncomingAttachment[],
+): Promise<IncomingAttachment[]> {
+  const out = [...direct];
+  if (message.reference?.messageId) {
+    try {
+      const referenced = await message.fetchReference();
+      if (referenced && !referenced.author?.bot) {
+        for (const a of referenced.attachments.values()) {
+          if (out.some((x) => x.url === a.url)) continue;
+          out.push({
+            url: a.url,
+            name: a.name ?? "attachment",
+            contentType: a.contentType,
+            size: a.size,
+          });
+        }
+      }
+    } catch {
+      /* deleted/forbidden reference: just use the current message's own attachments */
+    }
+  }
+  return out;
+}
+
 async function handleMessage(runtime: Runtime, message: Message): Promise<void> {
   if (message.author.bot || message.system) return;
   if (processed.has(message.id)) return;
@@ -359,10 +413,17 @@ async function handleMessage(runtime: Runtime, message: Message): Promise<void> 
   const inv = await invocationFromMessage(runtime, message);
 
   // Always store context, even when M1 is not addressed.
+  const directAttachments = directAttachmentsOf(message);
+  const attachNames = attachmentSummary(directAttachments);
+  const storedText = message.content
+    ? `${message.content}${attachNames ? ` [attachments: ${attachNames}]` : ""}`
+    : attachNames
+      ? `[attachments: ${attachNames}]`
+      : "[empty message]";
   await runtime.store.appendMessage(inv.guildId, inv.channelId, {
     authorId: inv.authorId,
     authorName: inv.authorName,
-    content: message.content || `[${message.attachments.size} attachment(s)]`,
+    content: storedText,
     at: message.createdAt.toISOString(),
   });
 
@@ -422,7 +483,32 @@ async function handleMessage(runtime: Runtime, message: Message): Promise<void> 
 
     try {
       runtime.stats.turns += 1;
-      const result = await runAgentTurn(runtime, inv, prompt);
+      let prepared: PreparedAttachments | undefined;
+      const incoming = await collectIncomingAttachments(message, directAttachments);
+      if (incoming.length > 0) {
+        try {
+          prepared = await prepareAttachments(incoming, { logger: runtime.logger });
+          runtime.logger.info("attachments prepared", {
+            guildId: inv.guildId,
+            channelId: inv.channelId,
+            images: prepared.images.length,
+            files: prepared.files.length,
+            skipped: prepared.skipped.length,
+          });
+        } catch (err) {
+          runtime.logger.warn("attachment preparation failed", {
+            guildId: inv.guildId,
+            channelId: inv.channelId,
+            err: (err as Error).message,
+          });
+          prepared = {
+            images: [],
+            files: [],
+            skipped: incoming.map((a) => ({ name: a.name, reason: "couldn't be read" })),
+          };
+        }
+      }
+      const result = await runAgentTurn(runtime, inv, prompt, prepared);
       runtime.stats.toolCalls += result.toolCalls;
       runtime.stats.promptTokens += result.usage.prompt;
       runtime.stats.completionTokens += result.usage.completion;

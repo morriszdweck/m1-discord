@@ -2,6 +2,7 @@
  * `bun run doctor` — checks credentials, intents, model access, and prints the invite link.
  * Uses the same .env as the bot. Safe to run repeatedly.
  */
+import { findChromiumExecutable } from "../src/browser/manager.js";
 import { loadConfig } from "../src/config.js";
 import { DEFAULT_PERSONA } from "../src/store.js";
 
@@ -109,6 +110,9 @@ async function main(): Promise<void> {
   }
 
   console.log("\nLocal");
+  const chromium = findChromiumExecutable(config.browserExecutable);
+  if (chromium) ok(`browser: Chromium at ${chromium}`);
+  else bad("browser: no Chromium found — install it (`sudo apt-get install -y chromium`) or set BROWSER_EXECUTABLE, or M1's browser tools will fail");
   info(`data dir: ${config.dataDir}`);
   info(`health endpoint: http://${config.healthHost}:${config.healthPort}/health`);
   info(`default persona: ${DEFAULT_PERSONA.slice(0, 90)}…`);

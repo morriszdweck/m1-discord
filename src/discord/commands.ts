@@ -252,7 +252,7 @@ function helpText(botName: string): string {
     "• `@M1 clean up the last 20 messages in #spam` (I'll ask before deleting)",
     "• `@M1 write the server rules in #rules and pin them`",
     "• `@M1 remember that event promos go in #events`",
-    "• `@M1 look up the latest ...` or `@M1 what does https://... say?` → I can search the web and read pages, then cite the link.",
+    "• `@M1 look up the latest ...`, `@M1 open https://... and screenshot it`, or `@M1 what does this image/PDF say?` (attach it) → I have my own real browser (search, open sites, click, type, screenshots) and I can read images, PDFs, DOCX and text files you attach.",
     "• `@M1 start a poll: Pizza or Sushi?` / `@M1 vote on the poll above` → native Discord polls (create_poll); my vote posts as a reply to the poll since Discord doesn't let bots vote officially.",
     "**Always-on:** every day I wake up on my own, do a read-only check-up of the server and post a short report. `/agent heartbeat` views or changes the time/channel; `run_now:true` runs one now.",
     "**Scheduled tasks:** just ask me in chat — \"every hour, continue the archive batch in #general\" or \"post a good-morning message daily at 09:00\" — or use `/agent task action:add name:morning when:\"daily 09:00\" prompt:\"…\"`. Also supports `every 30m`, `weekdays 08:30`, `weekly mon 10:00`, `in 2h`, `once 2026-12-16 18:00`. `/agent task action:list` shows them.",
@@ -318,6 +318,16 @@ async function handleAgent(runtime: Runtime, interaction: ChatInputCommandIntera
           : "no per-person cooldown"
       } · up to ${runtime.config.dmHourlyLimit}/hour per requester`,
     ];
+    const browserStatus = runtime.browser?.status?.();
+    if (browserStatus) {
+      lines.push(
+        browserStatus.running
+          ? `Browser: Chromium running (${browserStatus.contexts} session${browserStatus.contexts === 1 ? "" : "s"}, ${browserStatus.tabs} tab${browserStatus.tabs === 1 ? "" : "s"}) · 1280x720 · private addresses blocked`
+          : browserStatus.executable
+            ? "Browser: Chromium ready (idle; starts on first use) · 1280x720 · private addresses blocked"
+            : "Browser: Chromium not installed (browser tools will fail until it is)",
+      );
+    }
     if (config) {
       lines.push(
         `This server: autonomy \`${config.autonomy}\` · access \`${config.access ?? "everyone"}\` · attitude \`${config.attitude ? "on" : "off"}\` · mood \`${config.mood?.kind ?? "cocky"}\` · paused \`${config.paused}\` · auto-approve \`${config.autoApproveDestructive}\` · auto channels ${config.autoChannels.length}`,
