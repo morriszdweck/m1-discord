@@ -211,6 +211,8 @@ describe("send_dm tool", () => {
       botPermissions: [],
     });
     expect(prompt).toContain("send_dm");
+    expect(prompt).toContain("per-person cooldown and hourly requester cap apply to staff, not to the owner");
+    expect(prompt).toContain("the owner is exempt from DM limits");
   });
 
   test("staff can DM a member; the second DM hits the requester hourly cap", async () => {
@@ -247,6 +249,49 @@ describe("send_dm tool", () => {
     expect(blocked.ok).toBe(false);
     if (!blocked.ok) expect(blocked.error).toContain("Cooldown is 1.0h per person");
     expect(target.sent).toHaveLength(1);
+  });
+
+  test("the owner is exempt from per-person cooldown and hourly cap, and owner DMs do not consume staff limits", async () => {
+    const target = fakeTarget();
+    const other = fakeTarget("222222222222222222");
+    const throttle = new DmThrottle(tmpFile(), { cooldownMs: 60 * MIN, hourlyLimit: 1 }, quiet as never);
+    const owner = makeCtx(target, { throttle, userId: "owner-1", isOwner: true });
+
+    // Owner can DM the same target repeatedly even though the cooldown is 60m and the hourly cap is 1.
+    for (let i = 1; i <= 3; i++) {
+      const res = (await runTool(owner, "send_dm", { member: target.id, message: `owner ${i}` })).result;
+      expect(res.ok).toBe(true);
+      if (res.ok) {
+        expect(res.data).toMatchObject({ sent: true, owner_exempt: true, dm_limits: "exempt (owner)" });
+        expect(res.data).not.toHaveProperty("requester_dms_left_this_hour");
+      }
+    }
+    expect(target.sent).toHaveLength(3);
+
+    // Owner sends were not recorded: staff still have their full cap and the target is not on cooldown.
+    expect(throttle.check("staff-1", target.id)).toEqual({ ok: true });
+    expect(throttle.remainingForRequester("staff-1")).toBe(1);
+
+    // Non-owner staff still hit the normal hourly cap and per-person cooldown.
+    const staffOnTarget = makeCtx(target, { throttle, userId: "staff-1" });
+    const staffFirst = (await runTool(staffOnTarget, "send_dm", { member: target.id, message: "staff 1" })).result;
+    expect(staffFirst.ok).toBe(true);
+    if (staffFirst.ok) expect(staffFirst.data).toMatchObject({ requester_dms_left_this_hour: 0, cooldown_minutes: 60 });
+
+    const staffOnOther = makeCtx(other, { throttle, userId: "staff-1" });
+    const staffCapped = (await runTool(staffOnOther, "send_dm", { member: other.id, message: "staff 2" })).result;
+    expect(staffCapped.ok).toBe(false);
+    if (!staffCapped.ok) expect(staffCapped.error).toContain("DM limit (1 per hour)");
+
+    const staff2OnTarget = makeCtx(target, { throttle, userId: "staff-2" });
+    const staffCooldown = (await runTool(staff2OnTarget, "send_dm", { member: target.id, message: "staff 2b" })).result;
+    expect(staffCooldown.ok).toBe(false);
+    if (!staffCooldown.ok) expect(staffCooldown.error).toContain("Cooldown is 1.0h per person");
+
+    // Owner still gets through to a target that staff put on cooldown.
+    const ownerAgain = (await runTool(owner, "send_dm", { member: target.id, message: "owner again" })).result;
+    expect(ownerAgain.ok).toBe(true);
+    expect(target.sent.map((m) => m.content)).toEqual(["owner 1", "owner 2", "owner 3", "staff 1", "owner again"]);
   });
 
   test("regular members cannot use it, and bots / yourself / empty messages are refused", async () => {

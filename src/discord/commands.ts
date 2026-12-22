@@ -209,7 +209,7 @@ const agentCommand = new SlashCommandBuilder()
   .addSubcommand((s) =>
     s
       .setName("dm")
-      .setDescription("Send a direct message to a server member from M1 (owner / staff; cooldowns apply)")
+      .setDescription("Send a direct message to a server member from M1 (owner / staff; staff limits, owner exempt)")
       .addUserOption((o) => o.setName("member").setDescription("Who to DM").setRequired(true))
       .addStringOption((o) => o.setName("message").setDescription("Message text (max 1500 characters)").setRequired(true).setMaxLength(1500)),
   )
@@ -257,7 +257,7 @@ function helpText(botName: string): string {
     "**Always-on:** every day I wake up on my own, do a read-only check-up of the server and post a short report. `/agent heartbeat` views or changes the time/channel; `run_now:true` runs one now.",
     "**Scheduled tasks:** just ask me in chat — \"every hour, continue the archive batch in #general\" or \"post a good-morning message daily at 09:00\" — or use `/agent task action:add name:morning when:\"daily 09:00\" prompt:\"…\"`. Also supports `every 30m`, `weekdays 08:30`, `weekly mon 10:00`, `in 2h`, `once 2026-12-16 18:00`. `/agent task action:list` shows them.",
     "**Watchers:** ask me in chat (\"watch for 'refund' and alert #staff\", \"alert me when a channel is renamed or its topic changes\", \"check channel names and statuses every 30m\") or use `/agent watch action:add` — `type:keyword` (match:\"refund,chargeback\"), `type:unanswered` (minutes:60), `type:join`, `type:channel` (changes:renamed,topic,slowmode,nsfw,locked,category,created,deleted) or `type:check` (every_minutes:15: M1 inspects the server and only posts if something needs attention). `/agent watch action:list` shows them; `action:run name:…` tests one now.",
-    "**Member DMs:** staff can ask me to `send_dm` to one member at a time, or use `/agent dm member:@sam message:\"…\"`. Cooldowns are enforced: each person can only be DM'd once per cooldown window (bot-wide), and each requester has an hourly cap.",
+    "**Member DMs:** staff can ask me to `send_dm` to one member at a time, or use `/agent dm member:@sam message:\"…\"`. Cooldowns apply to staff, not the owner: each person can only be DM'd once per cooldown window (bot-wide), and each non-owner requester has an hourly cap.",
     "**Personality & moods:** on by default. I've got a real personality: cocky, sharp, funny, a little dramatic, and I swear sometimes. I push back if someone messes with me or my nickname. My mood shifts (cocky, happy, annoyed, mad, sad) based on how I'm treated, actually shows in how I talk, and fades back to cocky over time. If someone keeps messing with me I can get mad, tell them to fuck off, or just ignore them with no reply at all. I drop it for serious stuff and still follow every rule and permission. `/agent attitude enabled:false` turns it off for this server.",
     "**Stop:** `/agent stop` — or just say `stop` (mention me, or reply to my message) — aborts whatever I'm doing in this server: chat turns, scheduled tasks, watchers, the heartbeat. Staff only.",
     "**Owner commands:** `/agent persona`, `/agent attitude`, `/agent autonomy`, `/agent access`, `/agent channel`, `/agent trust`, `/agent autoapprove`, `/agent memberadmin`, `/agent heartbeat`, `/agent task`, `/agent watch`, `/agent stop`, `/agent pause`, `/agent resume`, `/agent reset`, `/agent usage`.",
@@ -312,7 +312,7 @@ async function handleAgent(runtime: Runtime, interaction: ChatInputCommandIntera
       `Uptime: ${formatDuration(Date.now() - runtime.startedAt)} · Ping: ${runtime.client.ws.ping}ms`,
       `Servers: ${runtime.client.guilds.cache.size} · Turns: ${runtime.stats.turns} · Tool calls: ${runtime.stats.toolCalls} · Errors: ${runtime.stats.errors}`,
       `Owners configured: ${runtime.ownerIds.size}`,
-      `Member DMs (staff): ${
+      `Member DMs (staff, owner exempt): ${
         runtime.config.dmCooldownMinutes > 0
           ? `one per person every ${formatWait(runtime.config.dmCooldownMinutes * 60_000)}`
           : "no per-person cooldown"
@@ -375,13 +375,18 @@ async function handleAgent(runtime: Runtime, interaction: ChatInputCommandIntera
       const data = (await getTool("send_dm")!.execute(ctx, { member: target.id, message: text })) as {
         to: string;
         messages: number;
-        requester_dms_left_this_hour: number;
+        owner_exempt?: boolean;
+        requester_dms_left_this_hour?: number;
       };
       runtime.logger.info("dm sent via command", { guildId, from: interaction.user.id, to: target.id });
+      const suffix = data.owner_exempt
+        ? " Owner exemption: no DM limits apply."
+        : typeof data.requester_dms_left_this_hour === "number"
+          ? ` You have ${data.requester_dms_left_this_hour} DM${data.requester_dms_left_this_hour === 1 ? "" : "s"} left this hour.`
+          : "";
       await ephemeral(
         interaction,
-        `DM sent to ${data.to} from M1 (${data.messages} message${data.messages === 1 ? "" : "s"}). ` +
-          `You have ${data.requester_dms_left_this_hour} DM${data.requester_dms_left_this_hour === 1 ? "" : "s"} left this hour.`,
+        `DM sent to ${data.to} from M1 (${data.messages} message${data.messages === 1 ? "" : "s"}).${suffix}`,
       );
     } catch (err) {
       await ephemeral(
