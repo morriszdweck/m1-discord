@@ -316,6 +316,7 @@ export async function runAgentTurn(runtime: Runtime, inv: Invocation, prompt: st
       logger: runtime.logger.child({ guildId: inv.guildId, channelId: inv.channelId }),
       sessionId: `${inv.guildId}:${inv.channelId}`,
       signal: run.controller.signal,
+      autoCompactTokens: runtime.config.autoCompactTokens,
     });
   } finally {
     endRun(run);

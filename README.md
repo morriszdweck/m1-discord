@@ -62,6 +62,7 @@ bun run start          # starts M1 (reads .env)
 | `CONFIRM_TTL_SECONDS` | How long a pending confirmation stays valid when confirmations are turned on (default `900`). |
 | `DM_COOLDOWN_MINUTES` | Per-person cooldown for member DMs sent by M1, bot-wide (default `60`; `0` disables the per-person cooldown). |
 | `DM_HOURLY_LIMIT` | Max member DMs one requester can send per rolling hour (default `5`). |
+| `AUTOCOMPACT_AT_TOKENS` | Estimated prompt-token budget before older tool steps in a long turn are auto-compacted (default `100000`; clamped to `8000..2000000`; `0` disables). |
 | `MOCK_LLM` | `1` = offline brain for testing. |
 
 No `DISCORD_OWNER_ID`? On first start M1 logs a one-time claim code; the first person to run
@@ -163,6 +164,7 @@ data/
 Costs stay low through in-loop efficiency:
 
 - **Old tool results are compacted in-loop:** each model step re-sends the conversation, so the loop keeps only the **5 most recent tool results** intact and trims older ones to a 400-char stub the model can re-fetch if needed (`compactOldToolResults` in `agent/loop.ts`). Tool results are also capped at 5,000 chars (was 8,000).
+- **Auto-compact for long turns (`AUTOCOMPACT_AT_TOKENS`, default 100,000):** M1 estimates prompt tokens (system prompt + messages + all 54 tool schemas) before every model call. Cross-turn context is already bounded (12 recent messages × 280 chars, 12 notes × 220 chars, fresh system + user each turn); only the tool loop inside one turn can keep growing. When the estimate crosses the budget, autocompact drops the oldest complete tool-call units (an assistant tool call plus its tool results, never orphaned calls/results) and keeps the newest unit plus the recent tail inside roughly half the budget. Dropped steps become a bounded log in the system message: tool name, shortened arguments, and ok/error status only. Raw tool output is never promoted into the system prompt, so web/message text cannot become an instruction. Later compactions append to the log (4,000-char cap, oldest lines trimmed first). If the provider still rejects a request as too long, M1 force-compacts and retries once. `AUTOCOMPACT_AT_TOKENS=0` disables it.
 - **Smaller prompt inputs:** notes 12 × 220 chars (was 20 × 400), channel transcript 12 × 280 chars (was 18 × 400; fetched 12 messages instead of 18); `read_messages` defaults to 15 messages × 700 chars (was 20 × 1,200); channel listings only include fields that are set; role listings cap permissions at 12 names + `permission_count`.
 - **Simulated on the real prompt sizes** (system prompt 19.8k → 10.9k chars with full notes/transcript):
 
@@ -230,7 +232,7 @@ docker run -d --name m1 --restart unless-stopped --env-file .env -v m1-data:/app
 ## 8. Development
 
 ```bash
-bun test            # 243 offline tests: schema, guards, permissions, optional confirmation gate, access model, store, LLM client, text, heartbeat/scheduler, schedule parser, tasks, watchers (incl. channel/role snapshots, diffs, check-up runs), stop, DM cooldowns/send_dm, self + member renames, web search/fetch, polls, attitude prompt + toggle, mood engine, silent ignore_message turns
+bun test            # 254 offline tests: schema, guards, permissions, optional confirmation gate, access model, store, LLM client, text, heartbeat/scheduler, schedule parser, tasks, watchers (incl. channel/role snapshots, diffs, check-up runs), stop, DM cooldowns/send_dm, self + member renames, web search/fetch, polls, attitude prompt + toggle, mood engine, silent ignore_message turns, autocompact
 bun run typecheck   # tsc --noEmit
 bun run build       # emit dist/ (optional; Bun runs src/ directly)
 ```
@@ -244,7 +246,7 @@ src/store.ts              JSON persistence: guild config, notes, transcripts, pe
 src/queue.ts              per-channel serialisation + global concurrency cap
 src/text.ts               chunking, sanitising, redaction helpers
 src/agent/llm.ts          OpenCode Go client (retries, 429/5xx backoff, reasoning_effort fallback, usage)
-src/agent/loop.ts         agent loop + runTool(): validation, staff gate, confirmation gate, execution
+src/agent/loop.ts         agent loop + runTool(): validation, staff gate, confirmation gate, execution, autocompact hook
 src/agent/prompt.ts       system prompt (persona, attitude, current mood, rules, notes, transcript)
 src/agent/schema.ts       JSON-schema subset validator for tool arguments
 src/discord/resolve.ts    name/id/mention resolution for channels, roles, members
@@ -252,6 +254,7 @@ src/discord/guards.ts     bot + actor permission checks, permission parsing
 src/discord/router.ts     message handling, triggers, access gate, confirmations, memory
 src/discord/commands.ts   slash commands (/agent …, /ask)
 src/polls.ts              poll question/answer validation, poll summaries, answer matching (numbers/text/partial)
+src/context.ts            autocompact: token estimate, tool-unit pruning, safe compaction log, context-error detection
 src/mood.ts               emotion engine: mood states, signal detection, escalation/grievance, decay, nickname pranks
 src/web.ts                web access: Bing search (RSS + HTML fallback), page fetch, HTML→text/links, SSRF guard, result budget
 src/discord/tools/*.ts    the 54 tools (incl. dm.ts → send_dm, guild.ts → rename_self, members.ts → rename_member, web.ts → web_search/web_fetch, polls.ts → create_poll/vote_poll, silence.ts → ignore_message)

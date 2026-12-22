@@ -99,6 +99,7 @@ export async function runScheduledTask(
         logger: runtime.logger.child({ guildId: guild.id, channelId: channel.id, taskId: task.id }),
         sessionId: `${guild.id}:task:${task.id}`,
         signal: run.controller.signal,
+        autoCompactTokens: runtime.config.autoCompactTokens,
       });
     } finally {
       endRun(run);

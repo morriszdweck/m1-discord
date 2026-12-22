@@ -1,5 +1,6 @@
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
+import { DEFAULT_AUTOCOMPACT_TOKENS } from "./context.js";
 
 export type LogLevel = "debug" | "info" | "warn" | "error";
 
@@ -23,6 +24,8 @@ export interface AppConfig {
   dmCooldownMinutes: number;
   /** Max member DMs one requester can send per rolling hour. */
   dmHourlyLimit: number;
+  /** Estimated prompt-token budget at which older tool steps are auto-compacted (0 disables). */
+  autoCompactTokens: number;
   /** When set, the bot uses a deterministic offline model instead of OpenCode Go. */
   mockLlm: boolean;
   /** Bot application id (optional; resolved at runtime when absent). */
@@ -71,6 +74,14 @@ function intOr(raw: string | undefined, fallback: number, min: number, max: numb
   return Math.min(max, Math.max(min, n));
 }
 
+function autoCompactTokensOr(raw: string | undefined): number {
+  if (raw === undefined || raw.trim() === "") return DEFAULT_AUTOCOMPACT_TOKENS;
+  const n = Number.parseInt(raw.trim(), 10);
+  if (!Number.isFinite(n)) return DEFAULT_AUTOCOMPACT_TOKENS;
+  if (n <= 0) return 0; // explicitly disabled
+  return Math.min(2_000_000, Math.max(8_000, n));
+}
+
 export interface LoadOptions {
   env?: NodeJS.ProcessEnv;
   cwd?: string;
@@ -114,6 +125,7 @@ export function loadConfig(options: LoadOptions = {}): AppConfig {
     confirmTtlSeconds: intOr(env.CONFIRM_TTL_SECONDS, 900, 30, 86_400),
     dmCooldownMinutes: intOr(env.DM_COOLDOWN_MINUTES, 60, 0, 10_080),
     dmHourlyLimit: intOr(env.DM_HOURLY_LIMIT, 5, 1, 100),
+    autoCompactTokens: autoCompactTokensOr(env.AUTOCOMPACT_AT_TOKENS),
     mockLlm: mock,
     clientId: env.DISCORD_CLIENT_ID?.trim() || undefined,
   };

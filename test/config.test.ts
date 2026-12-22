@@ -63,6 +63,16 @@ describe("loadConfig", () => {
     expect(huge.dmHourlyLimit).toBe(100);
   });
 
+  test("AUTOCOMPACT_AT_TOKENS defaults, overrides, disables, and clamps", () => {
+    const env = { DISCORD_TOKEN: "tok", OPENCODE_API_KEY: "key" };
+    expect(loadConfig({ cwd: EMPTY_CWD, env }).autoCompactTokens).toBe(100_000);
+    expect(loadConfig({ cwd: EMPTY_CWD, env: { ...env, AUTOCOMPACT_AT_TOKENS: "50000" } }).autoCompactTokens).toBe(50_000);
+    expect(loadConfig({ cwd: EMPTY_CWD, env: { ...env, AUTOCOMPACT_AT_TOKENS: "0" } }).autoCompactTokens).toBe(0);
+    expect(loadConfig({ cwd: EMPTY_CWD, env: { ...env, AUTOCOMPACT_AT_TOKENS: "123" } }).autoCompactTokens).toBe(8_000);
+    expect(loadConfig({ cwd: EMPTY_CWD, env: { ...env, AUTOCOMPACT_AT_TOKENS: "999999999" } }).autoCompactTokens).toBe(2_000_000);
+    expect(loadConfig({ cwd: EMPTY_CWD, env: { ...env, AUTOCOMPACT_AT_TOKENS: "junk" } }).autoCompactTokens).toBe(100_000);
+  });
+
   test("process env overrides .env values", () => {
     const cfg = loadConfig({
       cwd: process.cwd(),

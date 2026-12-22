@@ -473,6 +473,7 @@ export async function triggerWatcher(
         logger: runtime.logger.child({ guildId: guild.id, channelId: channel.id, watcherId: watcher.id }),
         sessionId: `${guild.id}:watcher:${watcher.id}`,
         signal: run.controller.signal,
+        autoCompactTokens: runtime.config.autoCompactTokens,
       });
     } finally {
       endRun(run);

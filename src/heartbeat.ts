@@ -138,6 +138,7 @@ export async function runHeartbeat(runtime: Runtime, guild: Guild, opts: { manua
         sessionId: `${guild.id}:heartbeat`,
         readOnly: true,
         signal: run.controller.signal,
+        autoCompactTokens: runtime.config.autoCompactTokens,
       });
     } finally {
       endRun(run);

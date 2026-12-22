@@ -1,5 +1,6 @@
 import type { Llm, LlmMessage, ToolCall } from "./types.js";
 import { validateSchema } from "./schema.js";
+import { autoCompactMessages, DEFAULT_AUTOCOMPACT_TOKENS, isContextLengthError } from "../context.js";
 import { getTool, toolSpecs } from "../discord/tools/index.js";
 import { ToolError, type ToolContext } from "../discord/tools/types.js";
 import { describeAction, truncate } from "../text.js";
@@ -43,6 +44,8 @@ export interface RunTurnOptions {
   readOnly?: boolean;
   /** Abort signal: checked before every model call and every tool call. */
   signal?: AbortSignal;
+  /** Compacts older tool steps once the estimated prompt reaches this many tokens (0 disables). */
+  autoCompactTokens?: number;
 }
 
 interface ToolOutcome {
@@ -165,11 +168,13 @@ export async function runTurn(options: RunTurnOptions): Promise<TurnResult> {
   const { llm, ctx, logger } = options;
   const sessionId = options.sessionId ?? ctx.channelId;
 
-  const messages: LlmMessage[] = [
+  let messages: LlmMessage[] = [
     { role: "system", content: options.system },
     { role: "user", content: options.user },
   ];
 
+  const autoCompactTokens = options.autoCompactTokens ?? DEFAULT_AUTOCOMPACT_TOKENS;
+  let compactionSummary = "";
   const pending: PendingAction[] = [];
   const usage: TurnUsage = { prompt: 0, completion: 0 };
   let text = "";
@@ -204,13 +209,62 @@ export async function runTurn(options: RunTurnOptions): Promise<TurnResult> {
   for (let step = 1; ; step++) {
     if (signal?.aborted) return stoppedResult();
     compactOldToolResults(messages);
+    // Automatic context compaction: if the prompt is approaching the budget, drop older complete
+    // tool steps and keep a bounded tool log in the system message.
+    if (autoCompactTokens > 0) {
+      const compacted = autoCompactMessages(messages, {
+        baseSystem: options.system,
+        tools: specs,
+        budgetTokens: autoCompactTokens,
+        summary: compactionSummary,
+      });
+      if (compacted.compacted) {
+        messages = compacted.messages;
+        compactionSummary = compacted.summary;
+        logger.info("auto-compacted context", {
+          step,
+          guildId: ctx.guildId,
+          droppedUnits: compacted.droppedUnits,
+          estimateBefore: compacted.estimateBefore,
+          estimateAfter: compacted.estimateAfter,
+        });
+      }
+    }
     steps = step;
     let response;
-    try {
-      response = await llm.chat({ messages, tools: specs, sessionId, maxTokens: TURN_MAX_TOKENS, signal });
-    } catch (err) {
-      if (signal?.aborted) return stoppedResult();
-      throw err;
+    let contextRetried = false;
+    for (;;) {
+      try {
+        response = await llm.chat({ messages, tools: specs, sessionId, maxTokens: TURN_MAX_TOKENS, signal });
+        break;
+      } catch (err) {
+        if (signal?.aborted) return stoppedResult();
+        // Fallback: if the provider says the request is too long (our estimate may be off),
+        // compact aggressively and retry once instead of surfacing a context-length error.
+        if (!contextRetried && autoCompactTokens > 0 && isContextLengthError(err)) {
+          contextRetried = true;
+          const forced = autoCompactMessages(messages, {
+            baseSystem: options.system,
+            tools: specs,
+            budgetTokens: autoCompactTokens,
+            summary: compactionSummary,
+            force: true,
+          });
+          if (forced.compacted) {
+            messages = forced.messages;
+            compactionSummary = forced.summary;
+            logger.warn("provider rejected context length; auto-compacted and retrying", {
+              step,
+              guildId: ctx.guildId,
+              droppedUnits: forced.droppedUnits,
+              estimateBefore: forced.estimateBefore,
+              estimateAfter: forced.estimateAfter,
+            });
+            continue;
+          }
+        }
+        throw err;
+      }
     }
     usage.prompt += response.usage?.promptTokens ?? 0;
     usage.completion += response.usage?.completionTokens ?? 0;
