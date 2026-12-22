@@ -236,7 +236,6 @@ function makePollCtx(opts: { actorCanSend?: boolean; botCanSend?: boolean } = {}
     isTrusted: true,
     config: defaultGuildConfig("g1"),
     store: {} as never,
-    dmThrottle: {} as never,
     logger: quiet as never,
     requestId: "r-test",
     addPending: async () => {

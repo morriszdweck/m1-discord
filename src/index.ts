@@ -1,10 +1,8 @@
 import { randomBytes } from "node:crypto";
-import { resolve } from "node:path";
 import { Client, Events, GatewayIntentBits, Partials } from "discord.js";
 import { GoClient, MockLlm } from "./agent/llm.js";
 import type { Llm } from "./agent/types.js";
 import { loadConfig, type AppConfig } from "./config.js";
-import { DmThrottle } from "./dm.js";
 import { attachCommands, registerCommands } from "./discord/commands.js";
 import { attachRouter } from "./discord/router.js";
 import { startHealthServer, type HealthHandle } from "./health.js";
@@ -36,12 +34,6 @@ async function main(): Promise<void> {
   });
   const store = new Store(config.dataDir, logger);
   await store.init();
-  const dmThrottle = new DmThrottle(
-    resolve(config.dataDir, "dm-log.json"),
-    { cooldownMs: config.dmCooldownMinutes * 60_000, hourlyLimit: config.dmHourlyLimit },
-    logger,
-  );
-  dmThrottle.init();
 
   const llm: Llm = config.mockLlm
     ? new MockLlm()
@@ -99,7 +91,6 @@ async function main(): Promise<void> {
         llm,
         logger,
         queue: new KeyedQueue(4, 200),
-        dmThrottle,
         startedAt: Date.now(),
         ownerIds,
         stats: { turns: 0, toolCalls: 0, errors: 0, promptTokens: 0, completionTokens: 0 },
@@ -140,7 +131,6 @@ async function main(): Promise<void> {
         logger.info("shutting down", { signal });
         try {
           store.flush();
-          dmThrottle.flush();
           health?.server.close();
           await c.destroy();
         } catch {
@@ -168,7 +158,6 @@ async function main(): Promise<void> {
     exiting = true;
     try {
       store.flush();
-      dmThrottle.flush();
     } catch {
       /* ignore */
     }

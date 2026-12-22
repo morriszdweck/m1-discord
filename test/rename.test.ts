@@ -66,7 +66,6 @@ function makeCtx(
     isTrusted: opts.isTrusted ?? true,
     config: defaultGuildConfig("g1"),
     store: {} as never,
-    dmThrottle: {} as never,
     logger: quiet as never,
     requestId: "r-test",
     addPending: async () => {
@@ -269,7 +268,6 @@ function makeMemberCtx(
     isTrusted: opts.isTrusted ?? true,
     config: defaultGuildConfig("g1"),
     store: {} as never,
-    dmThrottle: {} as never,
     logger: quiet as never,
     requestId: "r-test",
     addPending: async () => {

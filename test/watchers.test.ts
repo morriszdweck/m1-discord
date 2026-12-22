@@ -119,7 +119,6 @@ function makeRuntime(opts: { guild: any; store: any; llm: Llm; handlers?: Map<st
     store: opts.store,
     llm: opts.llm,
     logger: quiet,
-    dmThrottle: {},
     stats: { turns: 0, toolCalls: 0, errors: 0, promptTokens: 0, completionTokens: 0 },
     ownerIds: new Set(["u1"]),
     startedAt: Date.now(),
