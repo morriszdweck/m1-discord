@@ -20,6 +20,10 @@ export interface AppConfig {
   healthHost: string;
   healthPort: number;
   confirmTtlSeconds: number;
+  /** Per-person cooldown for member DMs sent by M1 (minutes; 0 disables the per-person cooldown). */
+  dmCooldownMinutes: number;
+  /** Max member DMs one requester can send per rolling hour. */
+  dmHourlyLimit: number;
   /** Estimated prompt-token budget at which older tool steps are auto-compacted (0 disables). */
   autoCompactTokens: number;
   /** When set, the bot uses a deterministic offline model instead of OpenCode Go. */
@@ -119,6 +123,8 @@ export function loadConfig(options: LoadOptions = {}): AppConfig {
     healthHost: env.HEALTH_HOST ?? "127.0.0.1",
     healthPort: intOr(env.HEALTH_PORT, 8790, 0, 65535),
     confirmTtlSeconds: intOr(env.CONFIRM_TTL_SECONDS, 900, 30, 86_400),
+    dmCooldownMinutes: intOr(env.DM_COOLDOWN_MINUTES, 60, 0, 10_080),
+    dmHourlyLimit: intOr(env.DM_HOURLY_LIMIT, 5, 1, 100),
     autoCompactTokens: autoCompactTokensOr(env.AUTOCOMPACT_AT_TOKENS),
     mockLlm: mock,
     clientId: env.DISCORD_CLIENT_ID?.trim() || undefined,

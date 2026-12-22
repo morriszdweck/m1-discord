@@ -134,6 +134,7 @@ export async function buildToolContext(runtime: Runtime, inv: Invocation): Promi
     isTrusted: await isTrustedIn(runtime, inv),
     config: inv.config,
     store: runtime.store,
+    dmThrottle: runtime.dmThrottle,
     logger: runtime.logger.child({ guildId: inv.guildId, channelId: inv.channelId }),
     requestId: newId("r_"),
     addPending: (tool, args, summary) =>
