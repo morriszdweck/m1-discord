@@ -45,6 +45,9 @@ describe("mood detection", () => {
     expect(detectMoodEvent("rename yourself to Doofus")).toBe("nicknameMock");
     expect(detectMoodEvent("good bot")).toBe("praise");
     expect(detectMoodEvent("thanks, that's perfect")).toBe("praise");
+    expect(detectMoodEvent("you're so funny")).toBe("praise");
+    expect(detectMoodEvent("I like you")).toBe("praise");
+    expect(detectMoodEvent("you made me laugh")).toBe("praise");
     expect(detectMoodEvent("my bad, sorry")).toBe("apology");
     expect(detectMoodEvent("sorry for calling you dumb")).toBe("apology");
     expect(detectMoodEvent("lol haha")).toBe("fun");
@@ -225,7 +228,7 @@ describe("emotion engine transitions", () => {
       expect.objectContaining({
         kind: "cocky",
         intensity: 0.65,
-        reason: "feeling sharp and full of yourself",
+        reason: "feeling sharp, smug, and very good at your job",
         grievance: 0,
         provokedBy: null,
         provokedByName: null,
@@ -332,7 +335,13 @@ describe("mood prompt block", () => {
 
     const annoyed = promptWithMood({ ...defaultMood(T0), kind: "annoyed", intensity: 0.45, reason: "someone mouthed off at you" });
     expect(annoyed).toContain("You feel kind of annoyed right now");
-    expect(annoyed).toContain("shorter fuse, more sarcasm");
+    expect(annoyed).toContain("clipped, sarcastic, short fuse");
+    expect(annoyed).not.toContain("This mood is mild");
+    expect(annoyed).not.toContain("This mood is strong right now");
+
+    const mildlyAnnoyed = promptWithMood({ ...defaultMood(T0), kind: "annoyed", intensity: 0.25, reason: "someone mouthed off at you" });
+    expect(mildlyAnnoyed).toContain("You feel a little annoyed right now");
+    expect(mildlyAnnoyed).toContain("This mood is mild: let it tint your wording rather than take over.");
   });
 
   test("allows 'fuck off' only toward the person who pushed M1 past the line, never a bystander", () => {
@@ -348,6 +357,7 @@ describe("mood prompt block", () => {
     };
     const toAggressor = promptWithMood(fedUp, "u-a");
     expect(toAggressor).toContain("You feel really pissed off right now");
+    expect(toAggressor).toContain("This mood is strong right now: let it show clearly in your word choice.");
     expect(toAggressor).toContain('tell them to "fuck off"');
     expect(toAggressor).toContain("go cold rather than arguing");
     expect(toAggressor).toContain("call ignore_message and post nothing");

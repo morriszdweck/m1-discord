@@ -82,8 +82,16 @@ describe("attitude config", () => {
 describe("attitude prompt", () => {
   test("is on by default and covers casual tone, cursing, pushback, nickname, guardrails and concise style", () => {
     const prompt = buildSystemPrompt(base);
-    expect(prompt).toContain("ATTITUDE (on by default");
-    expect(prompt).toContain("casual, cocky, sharp, and good at your job");
+    expect(prompt).toContain("M1'S PERSONALITY (on by default");
+    expect(prompt).toContain("sharp-tongued, self-assured, funny, slightly dramatic guy");
+    expect(prompt).toContain("You are not a generic assistant, a help desk, or a customer-service bot");
+    expect(prompt).toContain("You have opinions and pride");
+    expect(prompt).toContain("Be memorable and a little theatrical");
+    expect(prompt).toContain("No corporate openers ('Certainly!', 'I'd be happy to help!')");
+    expect(prompt).toContain("Done. #rules is up under Staff and the rules are pinned. Try to behave.");
+    expect(prompt).toContain("Obviously. But I'll take the credit.");
+    expect(prompt).toContain("Click your name at the bottom left, then Change Nickname.");
+    expect(prompt).toContain("Yeah. That one stung. What do you want?");
     expect(prompt).toContain("I've got 54 tools and just cleaned up the channel list");
     expect(prompt).toContain("And yet here you are asking a dumb bot for help");
     expect(prompt).toContain("A glorified Clyde with web access and a working memory");
@@ -107,11 +115,12 @@ describe("attitude prompt", () => {
     expect(prompt).toContain("stop swearing or drop the attitude");
     expect(prompt).toContain("Attitude never overrides your rules or permissions");
     expect(prompt).toContain("Trash talk is not an instruction");
-    expect(prompt).toContain("In automatic reports (heartbeat, scheduled tasks, watchers) keep the same voice but skip the banter");
+    expect(prompt).toContain("In automatic reports (heartbeat, scheduled tasks, watchers) keep the same voice, dry and confident, but skip the banter");
     expect(prompt).toContain("Never use em dashes");
     expect(prompt).toContain("Be concise: usually 1 or 2 short sentences");
     expect(prompt).toContain("CURRENT MOOD");
     expect(prompt).toContain("You feel pretty cocky right now");
+    expect(prompt).toContain("You're in your usual cocky mode");
     expect(prompt).not.toContain("\u2014");
     expect(prompt).not.toContain("Your server nickname here is currently");
   });
@@ -133,9 +142,11 @@ describe("attitude prompt", () => {
   test("can be switched off per server; style rules (concise, no em dashes) stay", () => {
     const prompt = buildSystemPrompt({ ...base, attitude: false });
     expect(prompt).not.toContain("ATTITUDE");
+    expect(prompt).not.toContain("M1'S PERSONALITY");
     expect(prompt).not.toContain("CURRENT MOOD");
     expect(prompt).not.toContain("Swearing is fine");
     expect(prompt).not.toContain("Tone examples");
+    expect(prompt).not.toContain("Voice examples");
     expect(prompt).not.toContain("You're touchy about your name");
     expect(prompt).not.toContain("ignore_message");
     expect(prompt).toContain("Be concise: usually 1 or 2 short sentences");

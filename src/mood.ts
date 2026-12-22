@@ -52,7 +52,7 @@ export interface MoodAdvanceResult {
 }
 
 const BASELINE_INTENSITY = 0.65;
-const BASELINE_REASON = "feeling sharp and full of yourself";
+const BASELINE_REASON = "feeling sharp, smug, and very good at your job";
 /** After this long without a fresh provocation, M1 lets the grudge go. */
 const GRIEVANCE_WINDOW_MS = 30 * 60_000;
 /** Any non-baseline mood fades back to baseline after at most this long. */
@@ -199,7 +199,7 @@ const INSULT_RE =
 const APOLOGY_RE = /\b(?:sorry|my bad|apologies|apologize|apologise|didn'?t mean (?:it|to)|didnt mean (?:it|to)|forgive me|my fault)\b/i;
 
 const PRAISE_RE =
-  /\b(?:thanks|thank you|thx|ty|good bot|great bot|best bot|nice job|good job|great job|well done|you'?re the best|you are the best|you rock|love you|love ya|you'?re awesome|you are awesome|you'?re amazing|you are amazing|you'?re great|you are great|good work|nice work|kudos|legend|goat|well played|that'?s my bot|proud of you|good m1|nice one|perfect|brilliant|genius)\b/i;
+  /\b(?:thanks|thank you|thx|ty|good bot|great bot|best bot|nice job|good job|great job|well done|you'?re the best|you are the best|you rock|love you|love ya|i like you|you'?re awesome|you are awesome|you'?re amazing|you are amazing|you'?re great|you are great|you'?re (?:so |really |actually )?(?:funny|hilarious|cool|smart|clever|sweet|helpful|a legend|a goat|the goat)|you are (?:so |really |actually )?(?:funny|hilarious|cool|smart|clever|sweet|helpful|a legend|a goat|the goat)|you'?re too much|you are too much|good work|nice work|kudos|legend|goat|well played|that'?s my bot|proud of you|good m1|nice one|good one|perfect|brilliant|genius|you (?:made me|make me) laugh)\b/i;
 
 const FUN_RE = /\b(?:lol|lmao|rofl|haha+|hehe+|let'?s go|woo+|yay|we did it|celebrate)\b|😂|🤣/i;
 
