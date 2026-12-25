@@ -3,6 +3,7 @@ import { runTurn } from "./agent/loop.js";
 import { beginRun, endRun } from "./control.js";
 import { buildSystemPrompt } from "./agent/prompt.js";
 import { buildToolContext, replyToChannel, type Invocation } from "./discord/router.js";
+import { isExcludedGuild } from "./guild-filter.js";
 import type { Runtime } from "./runtime.js";
 import { formatLocal, nextRunAfter } from "./schedule.js";
 import type { ScheduledTask } from "./store.js";
@@ -31,6 +32,7 @@ export async function runScheduledTask(
   task: ScheduledTask,
   opts: { manual?: boolean } = {},
 ): Promise<TaskRunResult> {
+  if (isExcludedGuild(guild, runtime.config.excludedGuildNames, runtime.excludedGuildIds)) return { ran: false, status: "skipped" };
   const key = `task:${task.id}`;
   if (running.has(key)) return { ran: false, status: "already running" };
   running.add(key);
@@ -161,6 +163,7 @@ export async function tickTasks(
 ): Promise<string[]> {
   const ran: string[] = [];
   for (const guild of runtime.client.guilds.cache.values()) {
+    if (isExcludedGuild(guild, runtime.config.excludedGuildNames, runtime.excludedGuildIds)) continue;
     if (runtime.config.allowedGuildIds.length > 0 && !runtime.config.allowedGuildIds.includes(guild.id)) continue;
     let tasks: ScheduledTask[];
     try {

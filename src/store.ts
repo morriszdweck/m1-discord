@@ -198,6 +198,8 @@ interface FileState {
 interface RuntimeState {
   claimedOwnerIds: string[];
   claimCode?: string;
+  /** Guild IDs permanently excluded (recorded when a guild matched an excluded name). */
+  excludedGuildIds: string[];
 }
 
 const MAX_MESSAGES_PER_CHANNEL = 80;
@@ -248,7 +250,7 @@ async function writeAtomic(path: string, data: unknown): Promise<void> {
 
 export class Store {
   private readonly guilds = new Map<string, FileState>();
-  private state: RuntimeState = { claimedOwnerIds: [] };
+  private state: RuntimeState = { claimedOwnerIds: [], excludedGuildIds: [] };
   private stateDirty = false;
   private stateTimer: NodeJS.Timeout | null = null;
   private stateChain: Promise<void> = Promise.resolve();
@@ -277,6 +279,9 @@ export class Store {
           ? parsed.claimedOwnerIds.filter((v) => typeof v === "string")
           : [],
         claimCode: typeof parsed.claimCode === "string" ? parsed.claimCode : undefined,
+        excludedGuildIds: Array.isArray(parsed.excludedGuildIds)
+          ? parsed.excludedGuildIds.filter((v): v is string => typeof v === "string" && /^\d{15,25}$/.test(v))
+          : [],
       };
     } catch (err) {
       if ((err as NodeJS.ErrnoException).code !== "ENOENT") {
@@ -349,6 +354,22 @@ export class Store {
         });
     }, 750);
     state.timer.unref?.();
+  }
+
+  /** Queue one serialized write of the current runtime state (state.json). */
+  private enqueueStateWrite(): Promise<void> {
+    const snapshot: RuntimeState = {
+      claimedOwnerIds: [...this.state.claimedOwnerIds],
+      claimCode: this.state.claimCode,
+      excludedGuildIds: [...this.state.excludedGuildIds],
+    };
+    this.stateChain = this.stateChain
+      .then(() => writeAtomic(this.statePath, snapshot))
+      .catch((err) => {
+        this.stateDirty = true;
+        this.logger.error("failed to persist state.json", { error: String(err) });
+      });
+    return this.stateChain;
   }
 
   private scheduleState(): void {
@@ -678,5 +699,20 @@ export class Store {
     this.state.claimedOwnerIds.push(userId);
     this.state.claimCode = undefined;
     this.scheduleState();
+  }
+
+  /** Guild IDs permanently excluded, in the order they were recorded. */
+  excludedGuildIds(): string[] {
+    return [...this.state.excludedGuildIds];
+  }
+
+  /** Permanently exclude one guild ID and persist state.json immediately. */
+  async excludeGuild(guildId: string): Promise<boolean> {
+    if (!/^\d{15,25}$/.test(guildId)) return false;
+    if (this.state.excludedGuildIds.includes(guildId)) return false;
+    this.state.excludedGuildIds.push(guildId);
+    // Write immediately through the serialized state chain, not the debounced timer.
+    await this.enqueueStateWrite();
+    return true;
   }
 }

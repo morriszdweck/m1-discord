@@ -3,6 +3,7 @@ import { runTurn } from "./agent/loop.js";
 import { beginRun, endRun } from "./control.js";
 import { buildSystemPrompt } from "./agent/prompt.js";
 import { buildToolContext, replyToChannel, type Invocation } from "./discord/router.js";
+import { isExcludedGuild } from "./guild-filter.js";
 import type { Runtime } from "./runtime.js";
 import type { ChannelState, GuildSnapshot, RoleState, Watcher } from "./store.js";
 import { describeChanges, filterChanges, type Change } from "./watcher-rules.js";
@@ -399,6 +400,7 @@ export async function triggerWatcher(
   triggerText: string,
   opts: TriggerOptions = {},
 ): Promise<boolean> {
+  if (isExcludedGuild(guild, runtime.config.excludedGuildNames, runtime.excludedGuildIds)) return false;
   const key = `watcher:${watcher.id}`;
   if (running.has(key)) return false;
   const now = opts.now ?? Date.now();
@@ -528,6 +530,7 @@ export async function triggerWatcher(
 
 /** Manual test run (used by `/agent watch action:run`). Never persists check snapshots/timers. */
 export async function runWatcherManually(runtime: Runtime, guild: Guild, watcher: Watcher, byName: string): Promise<boolean> {
+  if (isExcludedGuild(guild, runtime.config.excludedGuildNames, runtime.excludedGuildIds)) return false;
   if (running.has(`watcher:${watcher.id}`)) return false;
   if (watcher.type === "check") {
     const now = new Date();
@@ -550,6 +553,7 @@ export async function runWatcherManually(runtime: Runtime, guild: Guild, watcher
 
 /** Keyword watchers: called for every incoming human message in a guild. Fire-and-forget. */
 export async function evaluateMessageWatchers(runtime: Runtime, guild: Guild, message: Message): Promise<void> {
+  if (isExcludedGuild(guild, runtime.config.excludedGuildNames, runtime.excludedGuildIds)) return;
   if (!message.content) return;
   let watchers: Watcher[];
   try {
@@ -592,6 +596,7 @@ async function handleChannelChanges(
   state: ChannelState | null,
   deleted = false,
 ): Promise<void> {
+  if (isExcludedGuild(guild, runtime.config.excludedGuildNames, runtime.excludedGuildIds)) return;
   if (changes.length === 0) return;
   let watchers: Watcher[];
   try {
@@ -612,6 +617,7 @@ async function handleChannelChanges(
 
 /** Join watchers: fire when a human joins the server. */
 export async function handleMemberJoin(runtime: Runtime, member: GuildMember): Promise<void> {
+  if (isExcludedGuild(member.guild, runtime.config.excludedGuildNames, runtime.excludedGuildIds)) return;
   if (member.user.bot) return;
   let watchers: Watcher[];
   try {
@@ -646,6 +652,7 @@ async function runCheckWatcher(runtime: Runtime, guild: Guild, watcher: Watcher,
 export async function tickWatchers(runtime: Runtime, now: Date = new Date()): Promise<string[]> {
   const fired: string[] = [];
   for (const guild of runtime.client.guilds.cache.values()) {
+    if (isExcludedGuild(guild, runtime.config.excludedGuildNames, runtime.excludedGuildIds)) continue;
     if (runtime.config.allowedGuildIds.length > 0 && !runtime.config.allowedGuildIds.includes(guild.id)) continue;
     let watchers: Watcher[];
     try {

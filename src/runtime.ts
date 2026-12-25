@@ -26,6 +26,8 @@ export interface Runtime {
   queue: KeyedQueue;
   dmThrottle: DmThrottle;
   browser: BrowserManager;
+  /** Permanently excluded guild IDs (kept in sync with the store). */
+  excludedGuildIds: Set<string>;
   startedAt: number;
   ownerIds: Set<string>;
   stats: RuntimeStats;

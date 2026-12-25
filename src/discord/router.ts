@@ -9,6 +9,7 @@ import { newId } from "../store.js";
 import { chunkMessage, sanitizeOutgoing, shorten, truncate } from "../text.js";
 import { isOwner, type Runtime } from "../runtime.js";
 import { advanceMood } from "../mood.js";
+import { isExcludedGuild } from "../guild-filter.js";
 import {
   attachmentSummary,
   buildUserContent,
@@ -403,6 +404,7 @@ async function collectIncomingAttachments(
 
 async function handleMessage(runtime: Runtime, message: Message): Promise<void> {
   if (message.author.bot || message.system) return;
+  if (message.guild && isExcludedGuild(message.guild, runtime.config.excludedGuildNames, runtime.excludedGuildIds)) return;
   if (processed.has(message.id)) return;
   rememberProcessed(message.id);
 

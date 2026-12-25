@@ -4,6 +4,7 @@ import { beginRun, endRun } from "./control.js";
 import { buildSystemPrompt } from "./agent/prompt.js";
 import { buildToolContext, replyToChannel, type Invocation } from "./discord/router.js";
 import type { Runtime } from "./runtime.js";
+import { isExcludedGuild } from "./guild-filter.js";
 import { formatLocal, localDateKey } from "./schedule.js";
 
 const busy = new Set<string>();
@@ -79,6 +80,9 @@ export function heartbeatUserPrompt(guildName: string, date: string): string {
 
 /** Runs one read-only heartbeat for a guild and posts the report. */
 export async function runHeartbeat(runtime: Runtime, guild: Guild, opts: { manual?: boolean } = {}): Promise<HeartbeatResult> {
+  if (isExcludedGuild(guild, runtime.config.excludedGuildNames, runtime.excludedGuildIds)) {
+    return { ran: false, guildId: guild.id, reason: "skipped" };
+  }
   const key = `heartbeat:${guild.id}`;
   if (busy.has(key)) return { ran: false, guildId: guild.id, reason: "already running" };
   busy.add(key);
@@ -196,6 +200,7 @@ export async function tickHeartbeat(
   const ran: string[] = [];
   const today = localDateKey(now);
   for (const guild of runtime.client.guilds.cache.values()) {
+    if (isExcludedGuild(guild, runtime.config.excludedGuildNames, runtime.excludedGuildIds)) continue;
     if (runtime.config.allowedGuildIds.length > 0 && !runtime.config.allowedGuildIds.includes(guild.id)) continue;
     try {
       const cfg = await runtime.store.getConfig(guild.id);

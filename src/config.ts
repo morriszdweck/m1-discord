@@ -11,6 +11,8 @@ export interface AppConfig {
   ownerIds: string[];
   /** Empty array means "every guild the bot is a member of". */
   allowedGuildIds: string[];
+  /** Guild names M1 leaves and ignores completely (EXCLUDED_GUILD_NAMES, comma-separated). */
+  excludedGuildNames: string[];
   apiKey: string;
   baseUrl: string;
   model: string;
@@ -70,6 +72,14 @@ function splitIds(raw: string | undefined): string[] {
     .filter((v) => /^\d{15,25}$/.test(v));
 }
 
+function splitNames(raw: string | undefined): string[] {
+  if (!raw) return [];
+  return raw
+    .split(",")
+    .map((v) => v.trim())
+    .filter((v) => v.length > 0);
+}
+
 function intOr(raw: string | undefined, fallback: number, min: number, max: number): number {
   const n = Number.parseInt(raw ?? "", 10);
   if (!Number.isFinite(n)) return fallback;
@@ -116,6 +126,7 @@ export function loadConfig(options: LoadOptions = {}): AppConfig {
     discordToken: token,
     ownerIds: [...splitIds(env.DISCORD_OWNER_ID), ...splitIds(env.EXTRA_OWNER_IDS)],
     allowedGuildIds: splitIds(env.ALLOWED_GUILD_IDS),
+    excludedGuildNames: splitNames(env.EXCLUDED_GUILD_NAMES),
     apiKey,
     baseUrl: (env.OPENCODE_BASE_URL ?? "https://opencode.ai/inference/go/openai/v1").replace(/\/+$/, ""),
     model: (env.OPENCODE_MODEL ?? "deepseek-v4.1-flash").trim(),

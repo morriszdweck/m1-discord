@@ -53,6 +53,7 @@ bun run start          # starts M1 (reads .env)
 | `DISCORD_OWNER_ID` | Your Discord user ID. Owners can configure M1 and use it without restriction (still bound by your Discord permissions, see §5). |
 | `EXTRA_OWNER_IDS` | Optional comma-separated extra owner IDs. |
 | `ALLOWED_GUILD_IDS` | Optional comma-separated guild IDs M1 may operate in. Empty = every server it is in. |
+| `EXCLUDED_GUILD_NAMES` | Optional comma-separated server names M1 leaves and ignores completely: no replies, slash commands, scheduled tasks, watchers, or heartbeat there. Matching ignores case, spacing, punctuation and zero-width characters. A matching server's ID is saved permanently in `data/state.json`; it is left on startup, join, and rename, and stays excluded even if renamed later or re-joined under another name. |
 | `OPENCODE_API_KEY` | **Your own** API key (OpenCode Go, or whatever your `OPENCODE_BASE_URL` endpoint expects). Never commit `.env`. |
 | `OPENCODE_BASE_URL` | Default `https://opencode.ai/inference/go/openai/v1` (OpenCode Go's OpenAI-compatible endpoint). |
 | `OPENCODE_MODEL` | Default `deepseek-v4.1-flash`. |
@@ -248,7 +249,7 @@ The Docker image installs Chromium and sets `BROWSER_EXECUTABLE=/usr/bin/chromiu
 ## 8. Development
 
 ```bash
-bun test            # 258 tests: schema, guards, permissions, optional confirmation gate, access model, store, LLM client, text, heartbeat/scheduler, schedule parser, tasks, watchers (incl. channel/role snapshots, diffs, check-up runs), stop, DM throttle + send_dm (owner exempt), self + member renames, browser URL guard/tools/result fitting + live Chromium integration (skipped when no Chromium is available; set BROWSER_TEST_EXECUTABLE to pick one), attachments (images/PDF/DOCX/HTML/text, caps, multimodal turn wiring), polls, attitude prompt + toggle, mood engine, silent ignore_message turns, autocompact
+bun test            # 273 tests: schema, guards, permissions, optional confirmation gate, access model, store, LLM client, text, heartbeat/scheduler, schedule parser, tasks, watchers (incl. channel/role snapshots, diffs, check-up runs), stop, DM throttle + send_dm (owner exempt), self + member renames, browser URL guard/tools/result fitting + live Chromium integration (skipped when no Chromium is available; set BROWSER_TEST_EXECUTABLE to pick one), attachments (images/PDF/DOCX/HTML/text, caps, multimodal turn wiring), excluded servers by name + permanent IDs (auto-leave, message/command silence, scheduler/task/watcher skips), polls, attitude prompt + toggle, mood engine, silent ignore_message turns, autocompact
 bun run typecheck   # tsc --noEmit
 bun run build       # emit dist/ (optional; Bun runs src/ directly)
 ```
@@ -275,6 +276,7 @@ src/mood.ts               emotion engine: mood states, signal detection, escalat
 src/browser/url.ts        browser URL guard: normalize, reject private/loopback/LAN hosts and private DNS answers, Discord CDN host check
 src/browser/manager.ts    headless Chromium manager: per-channel sessions, actions, snapshots, search, screenshots, storage-state persistence, request/WebSocket/download guards
 src/attachments.ts        attachment download + caps + extraction: images → vision parts; PDF (unpdf), DOCX (fflate), HTML, text/code → delimited prompt text
+src/guild-filter.ts       excluded server names + permanent guild IDs: matching, auto-leave on startup/join/rename, active guild count
 src/discord/tools/*.ts    the 54 tools (incl. dm.ts → send_dm, guild.ts → rename_self, members.ts → rename_member, browser.ts → browser/browser_screenshot, polls.ts → create_poll/vote_poll, silence.ts → ignore_message)
 src/dm.ts                 member-DM cooldown throttle (per-person cooldown, hourly requester cap, persistence)
 src/heartbeat.ts          daily read-only check-up + tick logic

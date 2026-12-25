@@ -1,5 +1,6 @@
 import { ActivityType } from "discord.js";
 import { activeRuns, setRunListener } from "./control.js";
+import { activeGuildCount } from "./guild-filter.js";
 import type { Runtime } from "./runtime.js";
 
 /** Discord rate-limits presence updates; coalesce changes and send at most one every 4s. */
@@ -20,7 +21,11 @@ export function idlePresenceName(guildCount: number): string {
 export function presenceName(runtime: Runtime, guildId?: string): string {
   const all = activeRuns().filter((r) => !r.controller.signal.aborted);
   const runs = guildId ? all.filter((r) => r.guildId === guildId) : all;
-  if (runs.length === 0) return idlePresenceName(runtime.client.guilds.cache.size);
+  if (runs.length === 0) {
+    return idlePresenceName(
+      activeGuildCount(runtime.client.guilds.cache.values(), runtime.config?.excludedGuildNames, runtime.excludedGuildIds),
+    );
+  }
   const latest = runs.reduce((a, b) => (b.startedAt >= a.startedAt ? b : a));
   return runs.length > 1 ? `${latest.label} (+${runs.length - 1} more)` : latest.label;
 }

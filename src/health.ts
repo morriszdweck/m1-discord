@@ -1,4 +1,5 @@
 import { createServer, type Server } from "node:http";
+import { activeGuildCount } from "./guild-filter.js";
 import type { Runtime } from "./runtime.js";
 
 export interface HealthHandle {
@@ -19,7 +20,7 @@ export function startHealthServer(runtime: Runtime): Promise<HealthHandle> {
         model: runtime.llm.model,
         mock: runtime.config.mockLlm,
         uptime_ms: Date.now() - runtime.startedAt,
-        guilds: runtime.client.guilds.cache.size,
+        guilds: activeGuildCount(runtime.client.guilds.cache.values(), runtime.config?.excludedGuildNames, runtime.excludedGuildIds),
         ws_ping_ms: runtime.client.ws.ping,
         browser: runtime.browser?.status?.() ?? null,
         stats: runtime.stats,

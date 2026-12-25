@@ -6,6 +6,7 @@ import type { Llm } from "./agent/types.js";
 import { BrowserManager } from "./browser/manager.js";
 import { loadConfig, type AppConfig } from "./config.js";
 import { DmThrottle } from "./dm.js";
+import { isExcludedGuild, leaveExcludedGuilds, watchExcludedGuilds } from "./guild-filter.js";
 import { attachCommands, registerCommands } from "./discord/commands.js";
 import { attachRouter } from "./discord/router.js";
 import { startHealthServer, type HealthHandle } from "./health.js";
@@ -37,6 +38,13 @@ async function main(): Promise<void> {
   });
   const store = new Store(config.dataDir, logger);
   await store.init();
+  const excludedGuildIds = new Set<string>(store.excludedGuildIds());
+  const exclusionPolicy = {
+    names: config.excludedGuildNames,
+    ids: excludedGuildIds,
+    persistId: (guildId: string) => store.excludeGuild(guildId),
+    logger,
+  };
   const dmThrottle = new DmThrottle(
     resolve(config.dataDir, "dm-log.json"),
     { cooldownMs: config.dmCooldownMinutes * 60_000, hourlyLimit: config.dmHourlyLimit },
@@ -76,6 +84,7 @@ async function main(): Promise<void> {
   client.on(Events.ShardDisconnect, (event) => logger.warn("shard disconnected", { code: (event as { code?: number }).code }));
   client.on(Events.ShardReconnecting, () => logger.info("shard reconnecting"));
   client.on(Events.ShardResume, () => logger.info("shard resumed"));
+  watchExcludedGuilds(client, exclusionPolicy);
 
   let resolveReady: (() => void) | undefined;
   const ready = new Promise<void>((resolve) => {
@@ -84,6 +93,7 @@ async function main(): Promise<void> {
 
   client.once(Events.ClientReady, (c) => {
     void (async () => {
+      await leaveExcludedGuilds(c, exclusionPolicy);
       const ownerIds = new Set([...config.ownerIds, ...store.claimedOwnerIds()]);
       if (ownerIds.size > 0 && store.claimCode()) {
         // Owners are configured; make sure no stale one-time claim code remains valid.
@@ -107,6 +117,7 @@ async function main(): Promise<void> {
         queue: new KeyedQueue(4, 200),
         dmThrottle,
         browser,
+        excludedGuildIds,
         startedAt: Date.now(),
         ownerIds,
         stats: { turns: 0, toolCalls: 0, errors: 0, promptTokens: 0, completionTokens: 0 },
@@ -133,7 +144,9 @@ async function main(): Promise<void> {
       logger.info("M1 is online", {
         bot: c.user.tag,
         id: c.user.id,
-        guilds: c.guilds.cache.map((g) => `${g.name} (${g.id})`),
+        guilds: c.guilds.cache
+          .filter((g) => !isExcludedGuild(g, config.excludedGuildNames, excludedGuildIds))
+          .map((g) => `${g.name} (${g.id})`),
         model: llm.model,
         effort: config.reasoningEffort || "default",
         mock: config.mockLlm,

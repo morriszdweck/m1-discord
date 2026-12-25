@@ -104,6 +104,24 @@ describe("Store", () => {
     expect(reopened.claimedOwnerIds()).toEqual(["u-owner"]);
     expect(reopened.claimCode()).toBeUndefined();
   });
+
+  test("excluded guild IDs persist permanently through state.json and ignore duplicates/invalid ids", async () => {
+    const { store, dir } = freshStore();
+    await store.init();
+    expect(store.excludedGuildIds()).toEqual([]);
+    const id = "123456789012345678";
+    expect(await store.excludeGuild(id)).toBe(true);
+    expect(await store.excludeGuild(id)).toBe(false);
+    expect(await store.excludeGuild("not-a-guild-id")).toBe(false);
+    expect(store.excludedGuildIds()).toEqual([id]);
+
+    const reopened = new Store(dir, createLogger("error"));
+    await reopened.init();
+    expect(reopened.excludedGuildIds()).toEqual([id]);
+    // Excluding another guild keeps the old one (permanent, append-only).
+    expect(await reopened.excludeGuild("223456789012345678")).toBe(true);
+    expect(reopened.excludedGuildIds()).toEqual([id, "223456789012345678"]);
+  });
 });
 
 describe("Store migration (v1.1 access model)", () => {

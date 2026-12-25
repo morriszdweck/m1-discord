@@ -73,6 +73,16 @@ describe("loadConfig", () => {
     expect(loadConfig({ cwd: EMPTY_CWD, env: { ...env, AUTOCOMPACT_AT_TOKENS: "junk" } }).autoCompactTokens).toBe(100_000);
   });
 
+  test("EXCLUDED_GUILD_NAMES parses comma-separated names, trimming blanks", () => {
+    const env = { DISCORD_TOKEN: "tok", OPENCODE_API_KEY: "key" };
+    expect(loadConfig({ cwd: EMPTY_CWD, env }).excludedGuildNames).toEqual([]);
+    expect(
+      loadConfig({ cwd: EMPTY_CWD, env: { ...env, EXCLUDED_GUILD_NAMES: " Excluded Server , Another One ,, " } })
+        .excludedGuildNames,
+    ).toEqual(["Excluded Server", "Another One"]);
+    expect(loadConfig({ cwd: EMPTY_CWD, env: { ...env, EXCLUDED_GUILD_NAMES: " , " } }).excludedGuildNames).toEqual([]);
+  });
+
   test("BROWSER_EXECUTABLE is optional and trimmed", () => {
     const env = { DISCORD_TOKEN: "tok", OPENCODE_API_KEY: "key" };
     expect(loadConfig({ cwd: EMPTY_CWD, env }).browserExecutable).toBeUndefined();

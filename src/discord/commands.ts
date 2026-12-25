@@ -18,6 +18,7 @@ import { ToolError } from "./tools/types.js";
 import { activeRuns, stopGuild } from "../control.js";
 import { runWatcherManually } from "../watchers.js";
 import { describeChanges, parseChangeKinds } from "../watcher-rules.js";
+import { activeGuildCount, isExcludedGuild } from "../guild-filter.js";
 
 const agentCommand = new SlashCommandBuilder()
   .setName("agent")
@@ -267,6 +268,7 @@ function helpText(botName: string): string {
 }
 
 async function handleAgent(runtime: Runtime, interaction: ChatInputCommandInteraction): Promise<void> {
+  if (interaction.guild && isExcludedGuild(interaction.guild, runtime.config.excludedGuildNames, runtime.excludedGuildIds)) return;
   const sub = interaction.options.getSubcommand();
   const guildId = interaction.guildId ? guildKeyOf(interaction.guildId, interaction.user.id) : null;
 
@@ -310,7 +312,7 @@ async function handleAgent(runtime: Runtime, interaction: ChatInputCommandIntera
       "**M1 status**",
       `Model: \`${runtime.llm.model}\` · effort \`${runtime.config.reasoningEffort || "default"}\``,
       `Uptime: ${formatDuration(Date.now() - runtime.startedAt)} · Ping: ${runtime.client.ws.ping}ms`,
-      `Servers: ${runtime.client.guilds.cache.size} · Turns: ${runtime.stats.turns} · Tool calls: ${runtime.stats.toolCalls} · Errors: ${runtime.stats.errors}`,
+      `Servers: ${activeGuildCount(runtime.client.guilds.cache.values(), runtime.config.excludedGuildNames, runtime.excludedGuildIds)} · Turns: ${runtime.stats.turns} · Tool calls: ${runtime.stats.toolCalls} · Errors: ${runtime.stats.errors}`,
       `Owners configured: ${runtime.ownerIds.size}`,
       `Member DMs (staff, owner exempt): ${
         runtime.config.dmCooldownMinutes > 0
@@ -893,6 +895,7 @@ async function handleAgent(runtime: Runtime, interaction: ChatInputCommandIntera
 }
 
 async function handleAsk(runtime: Runtime, interaction: ChatInputCommandInteraction): Promise<void> {
+  if (interaction.guild && isExcludedGuild(interaction.guild, runtime.config.excludedGuildNames, runtime.excludedGuildIds)) return;
   const prompt = interaction.options.getString("prompt", true).trim();
   if (!prompt) {
     await ephemeral(interaction, "Give me something to do.");
@@ -977,6 +980,7 @@ export async function registerCommands(runtime: Runtime): Promise<void> {
     runtime.logger.warn("global command registration failed", { err: (err as Error).message });
   }
   for (const guild of runtime.client.guilds.cache.values()) {
+    if (isExcludedGuild(guild, runtime.config.excludedGuildNames, runtime.excludedGuildIds)) continue;
     try {
       await guild.commands.set(commandBodies);
     } catch (err) {
@@ -987,6 +991,7 @@ export async function registerCommands(runtime: Runtime): Promise<void> {
 
 export function attachCommands(runtime: Runtime): void {
   runtime.client.on(Events.InteractionCreate, (interaction) => {
+    if (interaction.guild && isExcludedGuild(interaction.guild, runtime.config.excludedGuildNames, runtime.excludedGuildIds)) return;
     if (!interaction.isChatInputCommand()) return;
     const run =
       interaction.commandName === "ask"
