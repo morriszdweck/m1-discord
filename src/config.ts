@@ -13,6 +13,8 @@ export interface AppConfig {
   allowedGuildIds: string[];
   /** Guild names M1 leaves and ignores completely (EXCLUDED_GUILD_NAMES, comma-separated). */
   excludedGuildNames: string[];
+  /** Guild IDs permanently excluded (EXCLUDED_GUILD_IDS, comma-separated snowflakes). */
+  excludedGuildIds: string[];
   apiKey: string;
   baseUrl: string;
   model: string;
@@ -127,6 +129,7 @@ export function loadConfig(options: LoadOptions = {}): AppConfig {
     ownerIds: [...splitIds(env.DISCORD_OWNER_ID), ...splitIds(env.EXTRA_OWNER_IDS)],
     allowedGuildIds: splitIds(env.ALLOWED_GUILD_IDS),
     excludedGuildNames: splitNames(env.EXCLUDED_GUILD_NAMES),
+    excludedGuildIds: splitIds(env.EXCLUDED_GUILD_IDS),
     apiKey,
     baseUrl: (env.OPENCODE_BASE_URL ?? "https://opencode.ai/inference/go/openai/v1").replace(/\/+$/, ""),
     model: (env.OPENCODE_MODEL ?? "deepseek-v4.1-flash").trim(),

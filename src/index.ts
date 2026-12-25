@@ -38,6 +38,9 @@ async function main(): Promise<void> {
   });
   const store = new Store(config.dataDir, logger);
   await store.init();
+  for (const guildId of config.excludedGuildIds) {
+    await store.excludeGuild(guildId).catch(() => undefined);
+  }
   const excludedGuildIds = new Set<string>(store.excludedGuildIds());
   const exclusionPolicy = {
     names: config.excludedGuildNames,

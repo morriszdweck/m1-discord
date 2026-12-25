@@ -73,14 +73,27 @@ describe("loadConfig", () => {
     expect(loadConfig({ cwd: EMPTY_CWD, env: { ...env, AUTOCOMPACT_AT_TOKENS: "junk" } }).autoCompactTokens).toBe(100_000);
   });
 
-  test("EXCLUDED_GUILD_NAMES parses comma-separated names, trimming blanks", () => {
+  test("EXCLUDED_GUILD_NAMES and EXCLUDED_GUILD_IDS parse comma-separated values, trimming blanks", () => {
     const env = { DISCORD_TOKEN: "tok", OPENCODE_API_KEY: "key" };
-    expect(loadConfig({ cwd: EMPTY_CWD, env }).excludedGuildNames).toEqual([]);
-    expect(
-      loadConfig({ cwd: EMPTY_CWD, env: { ...env, EXCLUDED_GUILD_NAMES: " Excluded Server , Another One ,, " } })
-        .excludedGuildNames,
-    ).toEqual(["Excluded Server", "Another One"]);
-    expect(loadConfig({ cwd: EMPTY_CWD, env: { ...env, EXCLUDED_GUILD_NAMES: " , " } }).excludedGuildNames).toEqual([]);
+    const defaults = loadConfig({ cwd: EMPTY_CWD, env });
+    expect(defaults.excludedGuildNames).toEqual([]);
+    expect(defaults.excludedGuildIds).toEqual([]);
+    const parsed = loadConfig({
+      cwd: EMPTY_CWD,
+      env: {
+        ...env,
+        EXCLUDED_GUILD_NAMES: " Excluded Server , Another One ,, ",
+        EXCLUDED_GUILD_IDS: " 123456789012345678 , 223456789012345678 , junk , ",
+      },
+    });
+    expect(parsed.excludedGuildNames).toEqual(["Excluded Server", "Another One"]);
+    expect(parsed.excludedGuildIds).toEqual(["123456789012345678", "223456789012345678"]);
+    const empty = loadConfig({
+      cwd: EMPTY_CWD,
+      env: { ...env, EXCLUDED_GUILD_NAMES: " , ", EXCLUDED_GUILD_IDS: " , nope , " },
+    });
+    expect(empty.excludedGuildNames).toEqual([]);
+    expect(empty.excludedGuildIds).toEqual([]);
   });
 
   test("BROWSER_EXECUTABLE is optional and trimmed", () => {

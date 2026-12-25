@@ -54,6 +54,7 @@ bun run start          # starts M1 (reads .env)
 | `EXTRA_OWNER_IDS` | Optional comma-separated extra owner IDs. |
 | `ALLOWED_GUILD_IDS` | Optional comma-separated guild IDs M1 may operate in. Empty = every server it is in. |
 | `EXCLUDED_GUILD_NAMES` | Optional comma-separated server names M1 leaves and ignores completely: no replies, slash commands, scheduled tasks, watchers, or heartbeat there. Matching ignores case, spacing, punctuation and zero-width characters. A matching server's ID is saved permanently in `data/state.json`; it is left on startup, join, and rename, and stays excluded even if renamed later or re-joined under another name. |
+| `EXCLUDED_GUILD_IDS` | Optional comma-separated server IDs to exclude permanently (for a server already known by ID); seeded into `data/state.json` on startup and treated the same as IDs recorded from matching names. |
 | `OPENCODE_API_KEY` | **Your own** API key (OpenCode Go, or whatever your `OPENCODE_BASE_URL` endpoint expects). Never commit `.env`. |
 | `OPENCODE_BASE_URL` | Default `https://opencode.ai/inference/go/openai/v1` (OpenCode Go's OpenAI-compatible endpoint). |
 | `OPENCODE_MODEL` | Default `deepseek-v4.1-flash`. |
